@@ -1,8 +1,8 @@
-# React Wordle
+# Hunch
 
-React Wordle is a small Wordle-inspired game built with React, Vite, and Tailwind CSS. It includes two play modes:
+Hunch is a small five-letter word-guessing game built with React, Vite, and Tailwind CSS. It includes two play modes:
 
-- `Guess in 6`, a standard Wordle-style mode with six attempts.
+- `Guess in 6`, the classic mode with six attempts.
 - `Against the clock`, a timed mode that tracks how long it takes to solve the word.
 
 The project uses local word lists in `src/assets/answers.json` and `src/assets/words.json`, and it supports both keyboard input and on-screen input. It is a frontend-only app, which makes it a focused demo of component state, event handling, and game logic.
