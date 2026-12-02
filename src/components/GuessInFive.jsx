@@ -19,6 +19,15 @@ function wordExists(charArray) {
 }
 
 const alphabet = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'ENTER', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 'BACK'];
+// Shown on a win, indexed by how many guesses came before the right one.
+const WIN_MESSAGES = [
+    "Mind reader!",
+    "Uncanny",
+    "Sharp hunch",
+    "Nicely done",
+    "Got there",
+    "Just in time!",
+];
 
 export default function GuessInFive() {
     const [answer] = useState(getRandomWordArray);
@@ -32,7 +41,7 @@ export default function GuessInFive() {
     const [tileResults, setTileResults] = useState(Array(30).fill(null));
     const [win, setWin] = useState(false);
     const [notWord, setNotWord] = useState(false);
-    const [message, setMessage] = useState("Genius");
+    const [message, setMessage] = useState("");
 
     const [flippingRow, setFlippingRow] = useState(null);
     const [shakingRow, setShakingRow] = useState(null);
@@ -104,25 +113,7 @@ export default function GuessInFive() {
                     setBouncingRow(attempts);
                     setTimeout(() => setBouncingRow(null), 1000);
                 }, 1200); // match flip total duration
-                switch (attempts) {
-                    case 1:
-                        setMessage("Magnificent");
-                        break;
-                    case 2:
-                        setMessage("Impressive");
-                        break;
-                    case 3:
-                        setMessage("Splendid");
-                        break;
-                    case 4:
-                        setMessage("Great");
-                        break;
-                    case 5:
-                        setMessage("Phew");
-                        break;
-                    default:
-                        console.log("Unknown");
-                }
+                setMessage(WIN_MESSAGES[attempts]);
                 console.log("WELL DONE!");
             }
             else if (attempts === 5)

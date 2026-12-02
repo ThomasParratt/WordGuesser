@@ -32,7 +32,7 @@ export default function Clock() {
     const [tileResults, setTileResults] = useState(Array(30).fill(null));
     const [win, setWin] = useState(false);
     const [notWord, setNotWord] = useState(false);
-    const [message, setMessage] = useState("Genius");
+    const [message, setMessage] = useState("");
 
     const [flippingRow, setFlippingRow] = useState(null);
     const [shakingRow, setShakingRow] = useState(null);
