@@ -18,10 +18,10 @@ function wordExists(charArray) {
   return words.includes(word);
 }
 
+const alphabet = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'ENTER', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 'BACK'];
 
 export default function Clock() {
     const [answer] = useState(getRandomWordArray);
-    const alphabet = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'ENTER', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 'BACK'];
 
     const [typed, setTyped] = useState("");
     const [activeGreen, setGreen] = useState([]);
@@ -38,20 +38,6 @@ export default function Clock() {
     const [shakingRow, setShakingRow] = useState(null);
     const [bouncingRow, setBouncingRow] = useState(null);
     const [seconds, setSeconds] = useState(0);
-
-    useEffect(() => {
-        const handleKey = (e) => {
-            const key = e.key.toUpperCase();
-            if (key === "ENTER") handleClick("ENTER", 19);
-            else if (key === "BACKSPACE") handleClick("BACK", 27);
-            else if (/^[A-Z]$/.test(key)) {
-                const index = alphabet.indexOf(key);
-                if (index !== -1) handleClick(key, index);
-            }
-        };
-        window.addEventListener("keydown", handleKey);
-        return () => window.removeEventListener("keydown", handleKey);
-    }, [chars, attempts, typed, answer]);
 
     useEffect(() => {
         const interval = setInterval(() => {
@@ -198,6 +184,20 @@ export default function Clock() {
             }
         }
     };
+
+    useEffect(() => {
+        const handleKey = (e) => {
+            const key = e.key.toUpperCase();
+            if (key === "ENTER") handleClick("ENTER", 19);
+            else if (key === "BACKSPACE") handleClick("BACK", 27);
+            else if (/^[A-Z]$/.test(key)) {
+                const index = alphabet.indexOf(key);
+                if (index !== -1) handleClick(key, index);
+            }
+        };
+        window.addEventListener("keydown", handleKey);
+        return () => window.removeEventListener("keydown", handleKey);
+    }); // re-subscribe each render so the handler always sees current state
     
         
     return (
