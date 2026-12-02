@@ -80,7 +80,7 @@ function Home({ onSelect }) {
           <button
             key={mode.id}
             onClick={() => onSelect(mode.id)}
-            className={`group text-left bg-white rounded-2xl p-6 shadow-md ring-2 ring-transparent
+            className={`group flex flex-col items-start text-left bg-white rounded-2xl p-6 shadow-md ring-2 ring-transparent
                         ${mode.ring} hover:shadow-xl hover:-translate-y-1
                         focus:outline-none focus-visible:ring-blue-500
                         transition-all duration-200`}
@@ -90,7 +90,7 @@ function Home({ onSelect }) {
             </div>
             <h2 className="text-xl md:text-2xl font-bold text-slate-800">{mode.name}</h2>
             <p className="mt-2 text-slate-500">{mode.description}</p>
-            <span className="mt-4 inline-flex items-center gap-1 font-semibold text-slate-800">
+            <span className="mt-auto pt-4 inline-flex items-center gap-1 font-semibold text-slate-800">
               Play
               <span className="transition-transform duration-200 group-hover:translate-x-1">→</span>
             </span>
