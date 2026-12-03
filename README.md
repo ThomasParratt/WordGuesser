@@ -43,6 +43,17 @@ npm run dev
 
 Then open the local Vite URL shown in the terminal.
 
+### Run the multiplayer server (online mode)
+
+The online mode needs the small WebSocket server in `server/`:
+
+```bash
+npm install --prefix server   # first time only
+npm run server                # listens on ws://localhost:8080 (set PORT to change)
+```
+
+The app connects to `ws://localhost:8080` by default. To use a server elsewhere, set `VITE_SERVER_URL` (e.g. in `.env.local`) before running or building the app.
+
 ### Build for production
 
 ```bash
@@ -66,5 +77,9 @@ npm run lint
 - `src/App.jsx` selects the game mode.
 - `src/components/GuessInFive.jsx` contains the six-attempt game logic.
 - `src/components/Clock.jsx` contains the timed game logic.
+- `src/components/Lobby.jsx` is the online lobby (create/join a room by code).
+- `src/multiplayer/useRoom.js` manages the connection to the multiplayer server.
+- `shared/evaluateGuess.js` colours a guess; used by both the app and the server.
+- `server/index.js` is the multiplayer server (rooms and lobby).
 - `src/assets/answers.json` stores valid answers.
 - `src/assets/words.json` stores the accepted guess list.

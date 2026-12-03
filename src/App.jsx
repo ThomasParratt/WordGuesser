@@ -1,5 +1,6 @@
 import GuessInFive from './components/GuessInFive'
 import Clock from './components/Clock'
+import Lobby from './components/Lobby'
 import { useState } from 'react'
 
 const TITLE = [
@@ -39,6 +40,20 @@ const MODES = [
     accent: "bg-amber-400",
     ring: "hover:ring-amber-400",
   },
+  {
+    id: "online",
+    name: "Race your friends",
+    description: "Against the clock online. Everyone gets the same word. First to solve it wins.",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7">
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" />
+        <path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.3c2 .8 3.5 2.8 3.5 5.7" />
+      </svg>
+    ),
+    accent: "bg-slate-700",
+    ring: "hover:ring-slate-700",
+  },
 ];
 
 const LEGEND = [
@@ -75,7 +90,7 @@ function Home({ onSelect }) {
         </p>
       </header>
 
-      <div className="grid gap-4 md:gap-6 w-full max-w-2xl md:grid-cols-2">
+      <div className="grid gap-4 md:gap-6 w-full max-w-2xl lg:max-w-4xl md:grid-cols-2 lg:grid-cols-3">
         {MODES.map((mode) => (
           <button
             key={mode.id}
@@ -138,6 +153,7 @@ export default function App() {
       )}
       {game === "guess" && <GuessInFive />}
       {game === "timed" && <Clock />}
+      {game === "online" && <Lobby />}
     </>
   )
 }
