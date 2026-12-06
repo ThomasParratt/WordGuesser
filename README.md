@@ -21,6 +21,7 @@ The project uses local word lists in `src/assets/answers.json` and `src/assets/w
 - Vite
 - Tailwind CSS
 - ESLint
+- Go + WebSockets (`github.com/coder/websocket`) for the multiplayer server
 
 ## Getting Started
 
@@ -45,12 +46,14 @@ Then open the local Vite URL shown in the terminal.
 
 ### Run the multiplayer server (online mode)
 
-The online mode needs the small WebSocket server in `server/`:
+The online mode needs the WebSocket server in `server/`, written in Go (1.23 or newer):
 
 ```bash
-npm install --prefix server   # first time only
 npm run server                # listens on ws://localhost:8080 (set PORT to change)
+cd server && go test -race ./...   # run the server tests
 ```
+
+Browsers may only connect from `localhost`/`127.0.0.1` by default. When the app is hosted, list its domain in `HUNCH_ORIGINS` (comma-separated, e.g. `hunch.example.com`).
 
 The app connects to `ws://localhost:8080` by default. To use a server elsewhere, set `VITE_SERVER_URL` (e.g. in `.env.local`) before running or building the app.
 
@@ -79,7 +82,7 @@ npm run lint
 - `src/components/Clock.jsx` contains the timed game logic.
 - `src/components/Lobby.jsx` is the online lobby (create/join a room by code).
 - `src/multiplayer/useRoom.js` manages the connection to the multiplayer server.
-- `shared/evaluateGuess.js` colours a guess; used by both the app and the server.
-- `server/index.js` is the multiplayer server (rooms and lobby).
+- `shared/evaluateGuess.js` colours a guess in the app; `server/evaluate.go` is the Go copy used by the server.
+- `server/` is the multiplayer server in Go: `room.go` (one goroutine per room), `client.go` (one connection), `lobby.go` (open rooms by code).
 - `src/assets/answers.json` stores valid answers.
 - `src/assets/words.json` stores the accepted guess list.

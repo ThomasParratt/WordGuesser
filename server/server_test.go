@@ -1,0 +1,189 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+)
+
+// msg can decode any server message.
+type msg struct {
+	Type    string       `json:"type"`
+	Code    string       `json:"code"`
+	You     string       `json:"you"`
+	HostID  string       `json:"hostId"`
+	Players []playerInfo `json:"players"`
+	Message string       `json:"message"`
+}
+
+type testClient struct {
+	t    *testing.T
+	conn *websocket.Conn
+}
+
+func startServer(t *testing.T) (url string, lobby *Lobby) {
+	s := newServer(nil)
+	ts := httptest.NewServer(s)
+	t.Cleanup(ts.Close)
+	return "ws" + strings.TrimPrefix(ts.URL, "http"), s.lobby
+}
+
+func dial(t *testing.T, url string) *testClient {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, url, nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { conn.CloseNow() })
+	return &testClient{t: t, conn: conn}
+}
+
+func (c *testClient) send(fields ...string) {
+	c.t.Helper()
+	m := map[string]string{}
+	for i := 0; i < len(fields); i += 2 {
+		m[fields[i]] = fields[i+1]
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := wsjson.Write(ctx, c.conn, m); err != nil {
+		c.t.Fatalf("send %v: %v", m, err)
+	}
+}
+
+// waitFor reads messages until one satisfies ok, failing after 2 seconds.
+func (c *testClient) waitFor(what string, ok func(msg) bool) msg {
+	c.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for {
+		var m msg
+		if err := wsjson.Read(ctx, c.conn, &m); err != nil {
+			c.t.Fatalf("waiting for %s: %v", what, err)
+		}
+		if ok(m) {
+			return m
+		}
+	}
+}
+
+func (c *testClient) expectError(want string) {
+	c.t.Helper()
+	m := c.waitFor("error "+want, func(m msg) bool { return m.Type == "error" })
+	if m.Message != want {
+		c.t.Errorf("error = %q, want %q", m.Message, want)
+	}
+}
+
+func isType(typ string) func(msg) bool {
+	return func(m msg) bool { return m.Type == typ }
+}
+
+func names(players []playerInfo) string {
+	n := make([]string, len(players))
+	for i, p := range players {
+		n[i] = p.Name
+	}
+	return strings.Join(n, ",")
+}
+
+func TestLobby(t *testing.T) {
+	url, lobby := startServer(t)
+	alice, bob, cy := dial(t, url), dial(t, url), dial(t, url)
+
+	// Create: name is trimmed, creator is host
+	alice.send("type", "create", "name", "  Alice  ")
+	aliceJoined := alice.waitFor("joined", isType("joined"))
+	code := aliceJoined.Code
+	if len(code) != 4 || strings.ContainsAny(code, "01OIL") {
+		t.Errorf("bad room code %q", code)
+	}
+	l := alice.waitFor("lobby", isType("lobby"))
+	if names(l.Players) != "Alice" || l.HostID != aliceJoined.You {
+		t.Errorf("lobby after create = %+v", l)
+	}
+
+	// Join with a lower-case code
+	bob.send("type", "join", "code", strings.ToLower(code), "name", "Bob")
+	bobJoined := bob.waitFor("joined", isType("joined"))
+	l = alice.waitFor("lobby with Bob", func(m msg) bool { return m.Type == "lobby" && len(m.Players) == 2 })
+	if names(l.Players) != "Alice,Bob" || l.HostID != aliceJoined.You {
+		t.Errorf("lobby after Bob joined = %+v", l)
+	}
+
+	// Errors
+	cy.send("type", "join", "code", code, "name", "bob")
+	cy.expectError("Someone in that room already has that name")
+	cy.send("type", "join", "code", "ZZZZ", "name", "Cy")
+	cy.expectError("No room with code ZZZZ")
+	cy.send("type", "create", "name", "   ")
+	cy.expectError("Enter a name first")
+	cy.send("type", "dance")
+	cy.expectError("Unknown message type: dance")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cy.conn.Write(ctx, websocket.MessageText, []byte("nonsense"))
+	cy.expectError("Bad message")
+	bob.send("type", "join", "code", code, "name", "Bobby")
+	bob.expectError("You're already in that room")
+
+	// Fill the room to 6, then a 7th is refused
+	var extras []*testClient
+	for i := range 4 {
+		c := dial(t, url)
+		c.send("type", "join", "code", code, "name", fmt.Sprintf("P%d", i))
+		c.waitFor("joined", isType("joined"))
+		extras = append(extras, c)
+	}
+	cy.send("type", "join", "code", code, "name", "Seventh")
+	cy.expectError("That room is full")
+
+	// Host disconnects: Bob, who joined next, becomes host
+	alice.conn.Close(websocket.StatusNormalClosure, "")
+	bob.waitFor("handover to Bob", func(m msg) bool {
+		return m.Type == "lobby" && len(m.Players) == 5 && m.HostID == bobJoined.You
+	})
+
+	// Everyone leaves: the room is removed
+	bob.send("type", "leave")
+	for _, c := range extras {
+		c.conn.Close(websocket.StatusNormalClosure, "")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for lobby.count() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("room not removed; %d rooms open", lobby.count())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestBrowserOrigins(t *testing.T) {
+	ts := httptest.NewServer(newServer([]string{"localhost:*"}))
+	t.Cleanup(ts.Close)
+	url := "ws" + strings.TrimPrefix(ts.URL, "http")
+
+	for origin, wantOK := range map[string]bool{
+		"http://localhost:5173": true,
+		"https://evil.example":  false,
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+			HTTPHeader: map[string][]string{"Origin": {origin}},
+		})
+		cancel()
+		if (err == nil) != wantOK {
+			t.Errorf("origin %s: connected = %v, want %v (err %v)", origin, err == nil, wantOK, err)
+		}
+		if conn != nil {
+			conn.CloseNow()
+		}
+	}
+}
