@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import Board from './Board'
 import Keyboard from './Keyboard'
+import GameOver from './GameOver'
 import answers from "../assets/answers.json";
 import words from "../assets/words.json";
 
@@ -20,7 +21,7 @@ function wordExists(charArray) {
 
 const alphabet = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'ENTER', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 'BACK'];
 
-export default function Clock() {
+export default function Clock({ onPlayAgain, onMenu }) {
     const [answer] = useState(getRandomWordArray);
 
     const [typed, setTyped] = useState("");
@@ -121,7 +122,7 @@ export default function Clock() {
             else if (attempts === 5)
             {
                 //setWin(true);
-                //setMessage(answer);
+                //setMessage("The word was " + answer.join(""));
             }
             const result = evaluateGuess(guess);
             // Update tile results
@@ -204,6 +205,7 @@ export default function Clock() {
         <section className="h-[100dvh] w-full flex flex-col overflow-hidden">
             {/* Space for the menu button and message */}
             <div className="h-16 md:h-20 shrink-0" />
+            {win && <GameOver message={message} onPlayAgain={onPlayAgain} onMenu={onMenu} />}
             <article className="absolute top-12 left-1/2 z-10 w-fit rounded-md bg-gray-800 text-white text-center text-sm md:text-2xl font-semibold p-3 md:p-4 -translate-x-1/2 -translate-y-1/2">{win || notWord ? message : seconds}</article>
             <Board
                 typed={typed}

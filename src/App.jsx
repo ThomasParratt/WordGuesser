@@ -117,6 +117,9 @@ function Home({ onSelect }) {
 
 export default function App() {
   const [game, setGame] = useState("");
+  // Bumped by "Play again": used as the game's key so it remounts with fresh state and a new word.
+  const [round, setRound] = useState(0);
+  const playAgain = () => setRound(r => r + 1);
 
   return (
     <>
@@ -136,8 +139,8 @@ export default function App() {
           Menu
         </button>
       )}
-      {game === "guess" && <GuessInFive />}
-      {game === "timed" && <Clock />}
+      {game === "guess" && <GuessInFive key={round} onPlayAgain={playAgain} onMenu={() => setGame("")} />}
+      {game === "timed" && <Clock key={round} onPlayAgain={playAgain} onMenu={() => setGame("")} />}
     </>
   )
 }
