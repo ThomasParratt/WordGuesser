@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import Board from './Board'
 import Keyboard from './Keyboard'
+import GameOver from './GameOver'
 import answers from "../assets/answers.json";
 import words from "../assets/words.json";
 
@@ -29,7 +30,7 @@ const WIN_MESSAGES = [
     "Just in time!",
 ];
 
-export default function GuessInFive() {
+export default function GuessInFive({ onPlayAgain, onMenu }) {
     const [answer] = useState(getRandomWordArray);
 
     const [typed, setTyped] = useState("");
@@ -119,7 +120,7 @@ export default function GuessInFive() {
             else if (attempts === 5)
             {
                 setWin(true);
-                setMessage(answer);
+                setMessage("The word was " + answer.join(""));
             }
             const result = evaluateGuess(guess);
             // Update tile results
@@ -199,6 +200,7 @@ export default function GuessInFive() {
         <section className="h-[100dvh] w-full flex flex-col overflow-hidden">
             {/* Space for the menu button and message */}
             <div className="h-16 md:h-20 shrink-0" />
+            {win && <GameOver message={message} onPlayAgain={onPlayAgain} onMenu={onMenu} />}
             {(win || notWord) && (
                 <article className="absolute top-12 left-1/2 z-10 w-fit rounded-md bg-gray-800 text-white text-center text-sm md:text-2xl font-semibold p-3 md:p-4 -translate-x-1/2 -translate-y-1/2">{message}</article>
             )}

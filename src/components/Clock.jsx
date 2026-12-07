@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import Board from './Board'
 import Keyboard from './Keyboard'
+import GameOver from './GameOver'
 import answers from "../assets/answers.json";
 import words from "../assets/words.json";
 import { evaluateGuess } from "../../shared/evaluateGuess";
@@ -28,7 +29,9 @@ const alphabet = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 'A', 'S', 'D
 //   started: the timer runs and input is accepted only while this is true.
 //   onGuess(guess, colours): called after each valid guess is scored.
 //   above: shown between the timer and the board (multiplayer: opponents' boards).
-export default function Clock({ checkGuess, started = true, onGuess, above }) {
+//   onPlayAgain, onMenu: solo only. When given, a "Play again / Main menu" card
+//     appears after a win. Multiplayer leaves them out and shows its own results.
+export default function Clock({ checkGuess, started = true, onGuess, above, onPlayAgain, onMenu }) {
     const [localAnswer] = useState(() => (checkGuess ? null : getRandomWordArray()));
     const scoreGuess = checkGuess ?? ((guess) => evaluateGuess(guess, localAnswer));
     // Set while a guess is being scored or animated, so Enter can't submit it twice
@@ -111,7 +114,7 @@ export default function Clock({ checkGuess, started = true, onGuess, above }) {
             else if (attempts === 5)
             {
                 //setWin(true);
-                //setMessage(answer);
+                //setMessage("The word was " + answer.join(""));
             }
             // Update tile results
             const newTileResults = [...tileResults];
@@ -195,6 +198,7 @@ export default function Clock({ checkGuess, started = true, onGuess, above }) {
             {/* Space for the menu button and message */}
             <div className="h-16 md:h-20 shrink-0" />
             {above}
+            {win && onPlayAgain && <GameOver message={message} onPlayAgain={onPlayAgain} onMenu={onMenu} />}
             <article className="absolute top-12 left-1/2 z-10 w-fit rounded-md bg-gray-800 text-white text-center text-sm md:text-2xl font-semibold p-3 md:p-4 -translate-x-1/2 -translate-y-1/2">{win || notWord ? message : seconds}</article>
             <Board
                 typed={typed}
