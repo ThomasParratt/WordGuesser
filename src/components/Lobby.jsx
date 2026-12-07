@@ -144,7 +144,7 @@ export default function Lobby() {
         <main className="min-h-[100dvh] w-full bg-gradient-to-b from-slate-50 to-slate-200
                          flex flex-col items-center justify-center gap-4 px-4 py-20">
             <h1 className="text-2xl md:text-3xl font-bold text-slate-800 text-center">
-                Against the clock: online
+                Race your friends
             </h1>
 
             {status === 'connecting' && <p className="text-slate-500">Connecting…</p>}
