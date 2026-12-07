@@ -6,8 +6,12 @@ export const SERVER_URL = import.meta.env.VITE_SERVER_URL ?? 'ws://localhost:808
 // Connects to the multiplayer server while mounted and tracks the room we are in.
 export function useRoom() {
     const socketRef = useRef(null);
+    // The guess waiting for the server's verdict: { resolve, reject }
+    const pendingGuess = useRef(null);
     const [status, setStatus] = useState('connecting'); // 'connecting' | 'open' | 'closed'
-    const [room, setRoom] = useState(null); // { code, you, hostId, players }
+    const [room, setRoom] = useState(null); // { code, you, hostId, phase, players }
+    // The current game: { id, startsAt (ms timestamp), started }
+    const [game, setGame] = useState(null);
     const [error, setError] = useState('');
 
     useEffect(() => {
@@ -22,6 +26,9 @@ export function useRoom() {
             if (!current()) return;
             setStatus('closed');
             setRoom(null);
+            setGame(null);
+            pendingGuess.current?.reject(new Error("Lost connection to the server"));
+            pendingGuess.current = null;
         };
         socket.onmessage = (event) => {
             if (!current()) return;
@@ -29,11 +36,25 @@ export function useRoom() {
             switch (msg.type) {
                 case 'joined':
                     setError('');
-                    setRoom({ code: msg.code, you: msg.you, hostId: null, players: [] });
+                    setRoom({ code: msg.code, you: msg.you, hostId: null, phase: 'lobby', players: [] });
                     break;
                 case 'lobby':
-                    setRoom(prev => prev && { ...prev, hostId: msg.hostId, players: msg.players });
+                    setRoom(prev => prev && { ...prev, hostId: msg.hostId, phase: msg.phase, players: msg.players });
                     break;
+                case 'countdown':
+                    setError('');
+                    setGame(prev => ({ id: (prev?.id ?? 0) + 1, startsAt: Date.now() + msg.ms, started: false }));
+                    break;
+                case 'go':
+                    setGame(prev => prev && { ...prev, started: true });
+                    break;
+                case 'result': {
+                    const pending = pendingGuess.current;
+                    pendingGuess.current = null;
+                    if (msg.error) pending?.reject(new Error(msg.error));
+                    else pending?.resolve(msg.colours);
+                    break;
+                }
                 case 'error':
                     setError(msg.message);
                     break;
@@ -50,10 +71,18 @@ export function useRoom() {
 
     const create = useCallback((name) => send({ type: 'create', name }), [send]);
     const join = useCallback((code, name) => send({ type: 'join', code, name }), [send]);
+    const start = useCallback(() => send({ type: 'start' }), [send]);
     const leave = useCallback(() => {
         send({ type: 'leave' });
         setRoom(null);
+        setGame(null);
     }, [send]);
 
-    return { status, room, error, create, join, leave };
+    // Sends a guess (array of letters) and resolves with its colours, as Clock's checkGuess expects.
+    const guess = useCallback((letters) => new Promise((resolve, reject) => {
+        pendingGuess.current = { resolve, reject };
+        send({ type: 'guess', word: letters.join('') });
+    }), [send]);
+
+    return { status, room, game, error, create, join, start, leave, guess };
 }

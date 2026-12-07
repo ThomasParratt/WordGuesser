@@ -7,11 +7,17 @@ package main
 //	{ type: "create", name }        create a room and join it as host
 //	{ type: "join", code, name }    join an existing room
 //	{ type: "leave" }               leave the current room
+//	{ type: "start" }               host only: start the game
+//	{ type: "guess", word }         a five-letter guess (one at a time)
 //
 // Server -> client:
 //
-//	{ type: "joined", code, you }                        you are now in room `code`; your id is `you`
-//	{ type: "lobby", hostId, players: [{ id, name }] }   room membership changed
+//	{ type: "joined", code, you }                              you are now in room `code`; your id is `you`
+//	{ type: "lobby", hostId, phase, players: [{ id, name }] }  room membership or phase changed
+//	{ type: "countdown", ms }                                  the game starts in `ms` milliseconds
+//	{ type: "go" }                                             the game has started: the clock is running
+//	{ type: "result", colours, solved, timeMs }                your guess, scored; timeMs is set once solved
+//	{ type: "result", error }                                  your guess was rejected (e.g. not a word)
 //	{ type: "error", message }
 
 // incoming holds any client message. Fields a message type doesn't use stay empty.
@@ -19,6 +25,7 @@ type incoming struct {
 	Type string `json:"type"`
 	Name string `json:"name"`
 	Code string `json:"code"`
+	Word string `json:"word"`
 }
 
 type joinedMsg struct {
@@ -35,7 +42,27 @@ type playerInfo struct {
 type lobbyMsg struct {
 	Type    string       `json:"type"` // "lobby"
 	HostID  string       `json:"hostId"`
+	Phase   Phase        `json:"phase"`
 	Players []playerInfo `json:"players"`
+}
+
+type countdownMsg struct {
+	Type string `json:"type"` // "countdown"
+	Ms   int64  `json:"ms"`
+}
+
+type goMsg struct {
+	Type string `json:"type"` // "go"
+}
+
+// resultMsg answers a guess. `omitempty` leaves out fields that don't apply,
+// so the browser sees either { colours, solved, timeMs? } or { error }.
+type resultMsg struct {
+	Type    string     `json:"type"` // "result"
+	Colours *[5]Colour `json:"colours,omitempty"`
+	Solved  bool       `json:"solved,omitempty"`
+	TimeMs  int64      `json:"timeMs,omitempty"`
+	Error   string     `json:"error,omitempty"`
 }
 
 type errorMsg struct {
@@ -56,6 +83,13 @@ const (
 	errNameTaken  userError = "Someone in that room already has that name"
 	errSameRoom   userError = "You're already in that room"
 	errBadMessage userError = "Bad message"
+
+	errNotHost       userError = "Only the host can start the game"
+	errTooFewPlayers userError = "You need at least 2 players to start"
+	errGameStarted   userError = "That game has already started"
+	errNotPlaying    userError = "The game isn't running"
+	errNotInList     userError = "Not in word list"
+	errAlreadySolved userError = "You've already solved it"
 )
 
 func noRoomError(code string) userError {

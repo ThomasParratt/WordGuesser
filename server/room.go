@@ -1,27 +1,46 @@
 package main
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
-const maxPlayers = 6
+const (
+	maxPlayers = 6
+	minPlayers = 2
+)
 
-// Room is one game room. Its state (players, host) belongs to a single
+// Phase is where a room is in its game.
+type Phase string
+
+const (
+	PhaseLobby     Phase = "lobby"     // waiting for the host to start
+	PhaseCountdown Phase = "countdown" // 3-2-1: answer chosen, guesses not yet accepted
+	PhasePlaying   Phase = "playing"   // clock running
+)
+
+// Room is one game room. Its state (players, host, game) belongs to a single
 // goroutine, run. Everyone else talks to the room by sending it events, so
 // the state never needs a lock: only one goroutine ever touches it.
 type Room struct {
 	code   string
 	lobby  *Lobby
-	events chan any      // joinEvent | leaveEvent
+	events chan any      // joinEvent | leaveEvent | startEvent | goEvent | guessEvent
 	done   chan struct{} // closed when run returns
 
 	// Owned by run; don't touch from other goroutines.
-	players []*member // in join order, so the next host is players[0]
-	hostID  string
+	players   []*member // in join order, so the next host is players[0]
+	hostID    string
+	phase     Phase
+	answer    string    // never sent to browsers
+	startedAt time.Time // when the clock started (the "go" message)
 }
 
 type member struct {
-	id     string
-	name   string
-	client *Client
+	id       string
+	name     string
+	client   *Client
+	solvedIn time.Duration // 0 until they solve it
 }
 
 type joinEvent struct {
@@ -30,8 +49,12 @@ type joinEvent struct {
 	reply  chan error // receives nil on success
 }
 
-type leaveEvent struct {
+type leaveEvent struct{ client *Client }
+type startEvent struct{ client *Client }
+type goEvent struct{} // sent by the countdown timer
+type guessEvent struct {
 	client *Client
+	word   string
 }
 
 func newRoom(code string, lobby *Lobby) *Room {
@@ -40,6 +63,7 @@ func newRoom(code string, lobby *Lobby) *Room {
 		lobby:  lobby,
 		events: make(chan any),
 		done:   make(chan struct{}),
+		phase:  PhaseLobby,
 	}
 }
 
@@ -68,11 +92,30 @@ func (r *Room) run() {
 				r.lobby.remove(r.code)
 				return
 			}
+		case startEvent:
+			r.start(ev.client)
+		case goEvent:
+			r.goNow()
+		case guessEvent:
+			r.guess(ev)
 		}
 	}
 }
 
+func (r *Room) find(c *Client) *member {
+	for _, p := range r.players {
+		if p.client == c {
+			return p
+		}
+	}
+	return nil
+}
+
 func (r *Room) join(ev joinEvent) {
+	if r.phase != PhaseLobby {
+		ev.reply <- errGameStarted
+		return
+	}
 	if len(r.players) >= maxPlayers {
 		ev.reply <- errRoomFull
 		return
@@ -109,11 +152,83 @@ func (r *Room) leave(c *Client) {
 	r.broadcastLobby()
 }
 
+// start picks the answer and begins the countdown. The clock starts when the
+// timer sends goEvent back to this room, so all state changes stay on run's
+// goroutine.
+func (r *Room) start(c *Client) {
+	switch {
+	case c.id != r.hostID:
+		c.sendError(errNotHost)
+		return
+	case r.phase != PhaseLobby:
+		c.sendError(errGameStarted)
+		return
+	case len(r.players) < minPlayers:
+		c.sendError(errTooFewPlayers)
+		return
+	}
+
+	r.phase = PhaseCountdown
+	r.answer = r.lobby.words.randomAnswer()
+	for _, p := range r.players {
+		p.solvedIn = 0
+	}
+	r.broadcastLobby()
+	r.broadcast(countdownMsg{Type: "countdown", Ms: r.lobby.countdown.Milliseconds()})
+
+	time.AfterFunc(r.lobby.countdown, func() { r.send(goEvent{}) })
+}
+
+func (r *Room) goNow() {
+	if r.phase != PhaseCountdown {
+		return
+	}
+	r.phase = PhasePlaying
+	r.startedAt = time.Now()
+	r.broadcastLobby()
+	r.broadcast(goMsg{Type: "go"})
+}
+
+func (r *Room) guess(ev guessEvent) {
+	reject := func(err error) {
+		ev.client.sendJSON(resultMsg{Type: "result", Error: err.Error()})
+	}
+
+	p := r.find(ev.client)
+	switch {
+	case p == nil || r.phase != PhasePlaying:
+		reject(errNotPlaying)
+		return
+	case p.solvedIn > 0:
+		reject(errAlreadySolved)
+		return
+	}
+
+	word := strings.ToUpper(strings.TrimSpace(ev.word))
+	if !r.lobby.words.isValid(word) {
+		reject(errNotInList)
+		return
+	}
+
+	colours := evaluateGuess(word, r.answer)
+	result := resultMsg{Type: "result", Colours: &colours}
+	if word == r.answer {
+		p.solvedIn = max(time.Since(r.startedAt), time.Millisecond) // never 0, which means "not solved"
+		result.Solved = true
+		result.TimeMs = p.solvedIn.Milliseconds()
+	}
+	ev.client.sendJSON(result)
+}
+
 func (r *Room) broadcastLobby() {
-	msg := lobbyMsg{Type: "lobby", HostID: r.hostID, Players: make([]playerInfo, len(r.players))}
+	msg := lobbyMsg{Type: "lobby", HostID: r.hostID, Phase: r.phase, Players: make([]playerInfo, len(r.players))}
 	for i, p := range r.players {
 		msg.Players[i] = playerInfo{ID: p.id, Name: p.name}
 	}
+	r.broadcast(msg)
+}
+
+func (r *Room) broadcast(msg any) {
 	for _, p := range r.players {
 		p.client.sendJSON(msg)
 	}

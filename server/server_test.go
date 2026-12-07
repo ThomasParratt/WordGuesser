@@ -20,6 +20,12 @@ type msg struct {
 	HostID  string       `json:"hostId"`
 	Players []playerInfo `json:"players"`
 	Message string       `json:"message"`
+	Phase   Phase        `json:"phase"`
+	Ms      int64        `json:"ms"`
+	Colours []Colour     `json:"colours"`
+	Solved  bool         `json:"solved"`
+	TimeMs  int64        `json:"timeMs"`
+	Error   string       `json:"error"`
 }
 
 type testClient struct {
@@ -27,8 +33,13 @@ type testClient struct {
 	conn *websocket.Conn
 }
 
+// testCountdown keeps game tests fast.
+const testCountdown = 50 * time.Millisecond
+
+// startServer runs a server whose only answer is CRANE, so games are predictable.
 func startServer(t *testing.T) (url string, lobby *Lobby) {
-	s := newServer(nil)
+	words := newWords([]string{"crane"}, []string{"slate", "zesty"})
+	s := newServer(nil, newLobby(words, testCountdown))
 	ts := httptest.NewServer(s)
 	t.Cleanup(ts.Close)
 	return "ws" + strings.TrimPrefix(ts.URL, "http"), s.lobby
@@ -166,7 +177,8 @@ func TestLobby(t *testing.T) {
 }
 
 func TestBrowserOrigins(t *testing.T) {
-	ts := httptest.NewServer(newServer([]string{"localhost:*"}))
+	_, lobby := startServer(t)
+	ts := httptest.NewServer(newServer([]string{"localhost:*"}, lobby))
 	t.Cleanup(ts.Close)
 	url := "ws" + strings.TrimPrefix(ts.URL, "http")
 
@@ -185,5 +197,88 @@ func TestBrowserOrigins(t *testing.T) {
 		if conn != nil {
 			conn.CloseNow()
 		}
+	}
+}
+
+func TestGame(t *testing.T) {
+	url, _ := startServer(t)
+	alice, bob, cy := dial(t, url), dial(t, url), dial(t, url)
+
+	alice.send("type", "create", "name", "Alice")
+	code := alice.waitFor("joined", isType("joined")).Code
+
+	// Can't start alone, or guess before the game is running
+	alice.send("type", "start")
+	alice.expectError("You need at least 2 players to start")
+	alice.send("type", "guess", "word", "crane")
+	if m := alice.waitFor("result", isType("result")); m.Error != "The game isn't running" {
+		t.Errorf("guess before start: %+v", m)
+	}
+
+	bob.send("type", "join", "code", code, "name", "Bob")
+	bob.waitFor("joined", isType("joined"))
+
+	// Only the host may start
+	bob.send("type", "start")
+	bob.expectError("Only the host can start the game")
+
+	// Host starts: everyone gets the countdown, then "go"
+	alice.send("type", "start")
+	for _, c := range []*testClient{alice, bob} {
+		c.waitFor("countdown phase", func(m msg) bool { return m.Type == "lobby" && m.Phase == PhaseCountdown })
+		if m := c.waitFor("countdown", isType("countdown")); m.Ms != testCountdown.Milliseconds() {
+			t.Errorf("countdown ms = %d, want %d", m.Ms, testCountdown.Milliseconds())
+		}
+		c.waitFor("go", isType("go"))
+	}
+
+	// Nobody can join a game in progress
+	cy.send("type", "join", "code", code, "name", "Cy")
+	cy.expectError("That game has already started")
+
+	guess := func(c *testClient, word string) msg {
+		t.Helper()
+		c.send("type", "guess", "word", word)
+		return c.waitFor("result for "+word, isType("result"))
+	}
+
+	if m := guess(alice, "zzzzz"); m.Error != "Not in word list" {
+		t.Errorf("invalid word: %+v", m)
+	}
+	m := guess(alice, "slate")
+	if want := []Colour{Gray, Gray, Green, Gray, Green}; fmt.Sprint(m.Colours) != fmt.Sprint(want) || m.Solved {
+		t.Errorf("SLATE vs CRANE: %+v, want colours %v unsolved", m, want)
+	}
+	m = guess(alice, "crane")
+	if !m.Solved || m.TimeMs <= 0 {
+		t.Errorf("CRANE should solve with a time: %+v", m)
+	}
+	if m := guess(alice, "crane"); m.Error != "You've already solved it" {
+		t.Errorf("guess after solving: %+v", m)
+	}
+	if m := guess(bob, "CRANE"); !m.Solved {
+		t.Errorf("Bob's CRANE should solve: %+v", m)
+	}
+
+	// Can't start again mid-game
+	alice.send("type", "start")
+	alice.expectError("That game has already started")
+}
+
+func TestLoadWords(t *testing.T) {
+	words, err := loadWords("../src/assets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(words.answers) == 0 {
+		t.Fatal("no answers loaded")
+	}
+	for _, a := range words.answers {
+		if len(a) != 5 || strings.ToUpper(a) != a || !words.isValid(a) {
+			t.Fatalf("bad answer %q", a)
+		}
+	}
+	if words.isValid("ZZZZZ") {
+		t.Error("ZZZZZ should not be a valid guess")
 	}
 }

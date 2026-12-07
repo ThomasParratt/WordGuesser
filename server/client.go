@@ -67,6 +67,10 @@ func (c *Client) readLoop(ctx context.Context, conn *websocket.Conn, lobby *Lobb
 			c.handleJoin(lobby, msg)
 		case "leave":
 			c.leaveRoom()
+		case "start":
+			c.sendToRoom(startEvent{client: c})
+		case "guess":
+			c.sendToRoom(guessEvent{client: c, word: msg.Word})
 		default:
 			c.sendError(userError("Unknown message type: " + msg.Type))
 		}
@@ -148,6 +152,13 @@ func (c *Client) joinRoom(room *Room, name string) {
 	}
 	c.leaveRoom() // leave the previous room, if any
 	c.room = room
+}
+
+// sendToRoom passes an event to the room we're in, which checks whether it's allowed.
+func (c *Client) sendToRoom(ev any) {
+	if c.room == nil || !c.room.send(ev) {
+		c.sendError(errNotPlaying)
+	}
 }
 
 func (c *Client) leaveRoom() {

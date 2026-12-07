@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useRoom, SERVER_URL } from '../multiplayer/useRoom'
+import OnlineGame from './OnlineGame'
 
 const MAX_PLAYERS = 6;
+const MIN_PLAYERS = 2;
 
 function Card({ children }) {
     return (
@@ -68,7 +70,7 @@ function JoinForm({ onCreate, onJoin }) {
     );
 }
 
-function WaitingRoom({ room, onLeave }) {
+function WaitingRoom({ room, onStart, onLeave }) {
     const isHost = room.hostId === room.you;
 
     return (
@@ -94,9 +96,18 @@ function WaitingRoom({ room, onLeave }) {
             </div>
 
             {isHost ? (
-                <Button disabled title="Coming in the next step" className="bg-green-600">
-                    Start game (coming soon)
-                </Button>
+                <>
+                    <Button
+                        onClick={onStart}
+                        disabled={room.players.length < MIN_PLAYERS}
+                        className="bg-green-600 hover:bg-green-700"
+                    >
+                        Start game
+                    </Button>
+                    {room.players.length < MIN_PLAYERS && (
+                        <p className="-mt-2 text-center text-sm text-slate-500">Waiting for at least one more player…</p>
+                    )}
+                </>
             ) : (
                 <p className="text-center text-slate-500">Waiting for the host to start…</p>
             )}
@@ -109,7 +120,12 @@ function WaitingRoom({ room, onLeave }) {
 }
 
 export default function Lobby() {
-    const { status, room, error, create, join, leave } = useRoom();
+    const { status, room, game, error, create, join, start, leave, guess } = useRoom();
+
+    if (status === 'open' && room && game) {
+        // key: a fresh board for every game
+        return <OnlineGame key={game.id} game={game} checkGuess={guess} />;
+    }
 
     return (
         <main className="min-h-[100dvh] w-full bg-gradient-to-b from-slate-50 to-slate-200
@@ -126,7 +142,7 @@ export default function Lobby() {
                 </p>
             )}
             {status === 'open' && (room
-                ? <WaitingRoom room={room} onLeave={leave} />
+                ? <WaitingRoom room={room} onStart={start} onLeave={leave} />
                 : <JoinForm onCreate={create} onJoin={join} />
             )}
 

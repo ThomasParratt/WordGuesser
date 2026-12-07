@@ -3,6 +3,7 @@ package main
 import (
 	"math/rand/v2"
 	"sync"
+	"time"
 )
 
 // No 0/O or 1/I/L, so codes are easy to read out loud.
@@ -14,10 +15,15 @@ const codeChars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 type Lobby struct {
 	mu    sync.Mutex
 	rooms map[string]*Room
+
+	// Settings shared by every room. Set once at startup, then only read,
+	// so they need no lock.
+	words     *Words
+	countdown time.Duration
 }
 
-func newLobby() *Lobby {
-	return &Lobby{rooms: make(map[string]*Room)}
+func newLobby(words *Words, countdown time.Duration) *Lobby {
+	return &Lobby{rooms: make(map[string]*Room), words: words, countdown: countdown}
 }
 
 // newRoom creates a room with an unused code and starts its goroutine.
