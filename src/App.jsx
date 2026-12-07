@@ -140,18 +140,21 @@ export default function App() {
     <>
       {game === "" && <Home onSelect={setGame} />}
       {game !== "" && (
+        // On phones only the arrow shows, so messages centred at the top have room
         <button
           onClick={() => setGame("")}
+          aria-label="Menu"
           className="fixed top-3 left-3 z-20 flex items-center gap-1.5 rounded-lg bg-white/90
-                     px-3 py-2 text-sm md:text-base font-semibold text-slate-700 shadow-md
+                     px-2.5 sm:px-3 py-2 text-sm md:text-base font-semibold text-slate-700 shadow-md
                      hover:bg-white hover:shadow-lg focus:outline-none focus-visible:ring-2
                      focus-visible:ring-blue-500 transition"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-               strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+               strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+               className="w-5 h-5 sm:w-4 sm:h-4">
             <path d="M15 18l-6-6 6-6" />
           </svg>
-          Menu
+          <span className="hidden sm:inline">Menu</span>
         </button>
       )}
       {game === "guess" && <GuessInFive key={round} onPlayAgain={playAgain} onMenu={() => setGame("")} />}
