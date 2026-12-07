@@ -1,0 +1,25 @@
+# Render Blueprint for the Hunch multiplayer server (Go, in server/).
+# The frontend is deployed separately on Vercel.
+#
+# No rootDir on purpose: commands run from the repo root so the server can
+# read the shared word lists in src/assets.
+services:
+  - type: web
+    name: hunch-server
+    runtime: go
+    plan: free
+    buildCommand: cd server && go build -o app .
+    startCommand: cd server && ./app
+    healthCheckPath: /healthz
+    # Only redeploy when the server or the word lists change
+    buildFilter:
+      paths:
+        - server/**
+        - src/assets/**
+    envVars:
+      # Sites whose browsers may connect (localhost is always allowed)
+      - key: HUNCH_ORIGINS
+        value: word-guesser-iota.vercel.app
+      # Relative to server/, where the start command runs
+      - key: WORDS_DIR
+        value: ../src/assets

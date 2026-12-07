@@ -120,7 +120,7 @@ function WaitingRoom({ room, onStart, onLeave }) {
 }
 
 export default function Lobby() {
-    const { status, room, game, results, progress, error, create, join, start, leave, guess, giveUp } = useRoom();
+    const { status, room, game, results, progress, error, create, join, start, leave, guess, giveUp, reconnect } = useRoom();
 
     if (status === 'open' && room && game) {
         // key: a fresh board for every game
@@ -148,11 +148,24 @@ export default function Lobby() {
             </h1>
 
             {status === 'connecting' && <p className="text-slate-500">Connecting…</p>}
+            {status === 'waking' && (
+                <div className="flex flex-col items-center gap-3 text-center text-slate-600">
+                    <span className="w-8 h-8 rounded-full border-4 border-slate-300 border-t-amber-400 animate-spin" />
+                    <p className="max-w-md">
+                        Waking up the game server… this can take up to a minute
+                        if nobody has played for a while.
+                    </p>
+                </div>
+            )}
             {status === 'closed' && (
-                <p className="max-w-md text-center text-slate-600">
-                    Can't reach the game server at <code className="font-mono">{SERVER_URL}</code>.
-                    Is it running?
-                </p>
+                <div className="flex flex-col items-center gap-3 text-center text-slate-600">
+                    <p className="max-w-md">
+                        Can't reach the game server
+                        {import.meta.env.DEV && <> at <code className="font-mono">{SERVER_URL}</code>. Is it running?</>}
+                        {!import.meta.env.DEV && "."}
+                    </p>
+                    <Button onClick={reconnect} className="bg-amber-400 hover:bg-amber-500">Try again</Button>
+                </div>
             )}
             {status === 'open' && (room
                 ? <WaitingRoom room={room} onStart={start} onLeave={leave} />

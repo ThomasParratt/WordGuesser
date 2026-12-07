@@ -172,6 +172,7 @@ func TestLobby(t *testing.T) {
 	cy.expectError("No room with code ZZZZ")
 	cy.send("type", "create", "name", "   ")
 	cy.expectError("Enter a name first")
+	cy.send("type", "ping") // no reply, so the next error is for "dance"
 	cy.send("type", "dance")
 	cy.expectError("Unknown message type: dance")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

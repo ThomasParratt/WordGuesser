@@ -10,6 +10,7 @@ package main
 //	{ type: "start" }               host only: start a game (or a rematch)
 //	{ type: "guess", word }         a five-letter guess (one at a time)
 //	{ type: "giveUp" }              stop playing this game; counts as finished, unranked
+//	{ type: "ping" }                keep-alive; no reply
 //
 // Server -> client:
 //

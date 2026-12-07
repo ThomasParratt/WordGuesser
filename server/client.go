@@ -73,6 +73,9 @@ func (c *Client) readLoop(ctx context.Context, conn *websocket.Conn, lobby *Lobb
 			c.sendToRoom(guessEvent{client: c, word: msg.Word})
 		case "giveUp":
 			c.sendToRoom(giveUpEvent{client: c})
+		case "ping":
+			// Keep-alive from the browser. Free hosting sleeps after a quiet spell,
+			// so an incoming message now and then keeps a waiting room alive.
 		default:
 			c.sendError(userError("Unknown message type: " + msg.Type))
 		}
