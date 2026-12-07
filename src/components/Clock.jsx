@@ -197,7 +197,8 @@ export default function Clock({ checkGuess, started = true, onGuess, above, onPl
         <section className="h-[100dvh] w-full flex flex-col overflow-hidden">
             {/* Space for the menu button and message */}
             <div className="h-16 md:h-20 shrink-0" />
-            {above}
+            {/* pt-3 clears the timer, which hangs ~6px (mobile) below the spacer above */}
+            {above && <div className="pt-3 shrink-0">{above}</div>}
             {win && onPlayAgain && <GameOver message={message} onPlayAgain={onPlayAgain} onMenu={onMenu} />}
             <article className="absolute top-12 left-1/2 z-10 w-fit rounded-md bg-gray-800 text-white text-center text-sm md:text-2xl font-semibold p-3 md:p-4 -translate-x-1/2 -translate-y-1/2">{win || notWord ? message : seconds}</article>
             <Board
