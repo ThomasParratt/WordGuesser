@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import Clock from './Clock'
 
+const MIN_PLAYERS = 2;
+// Let the winning row's flip and bounce play before the results cover the board
+const RESULTS_DELAY_MS = 2200;
+
 // Big 3-2-1 over the board until the server says "go".
 function Countdown({ startsAt }) {
     const [now, setNow] = useState(Date.now);
@@ -20,12 +24,99 @@ function Countdown({ startsAt }) {
     );
 }
 
-// One player's view of a multiplayer game: their own board, timed by the server.
-export default function OnlineGame({ game, checkGuess }) {
+function formatTime(ms) {
+    return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function Results({ room, results, error, onRematch, onLeave }) {
+    const isHost = room.hostId === room.you;
+    const canRematch = room.players.length >= MIN_PLAYERS;
+
+    return (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/50 px-4">
+            <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-6 flex flex-col gap-4">
+                <h2 className="text-center text-2xl font-bold text-slate-800">
+                    {results.finished ? "Results" : "Solved!"}
+                </h2>
+
+                {results.finished && (
+                    <div className="flex justify-center gap-1">
+                        {results.answer.split("").map((letter, i) => (
+                            <span key={i} className="w-9 h-9 rounded bg-green-600 text-white font-bold text-xl flex items-center justify-center">
+                                {letter}
+                            </span>
+                        ))}
+                    </div>
+                )}
+
+                <ol className="flex flex-col gap-1">
+                    {results.standings.map((p, i) => (
+                        <li
+                            key={p.id}
+                            className={`flex items-center gap-3 rounded-lg px-3 py-2
+                                        ${p.id === room.you ? "bg-amber-100" : "bg-slate-100"}`}
+                        >
+                            <span className="w-5 text-right font-bold text-slate-500">{p.timeMs ? i + 1 : ""}</span>
+                            <span className="flex-1 text-slate-800">
+                                {p.name}{p.id === room.you && <span className="text-slate-400"> (you)</span>}
+                            </span>
+                            <span className={`font-mono ${p.timeMs ? "font-semibold text-slate-800" : "text-sm text-slate-400"}`}>
+                                {p.timeMs ? formatTime(p.timeMs) : "still playing…"}
+                            </span>
+                        </li>
+                    ))}
+                </ol>
+
+                {!results.finished ? (
+                    <p className="text-center text-slate-500">Waiting for everyone to finish…</p>
+                ) : isHost ? (
+                    <>
+                        <button
+                            onClick={onRematch}
+                            disabled={!canRematch}
+                            className="rounded-lg px-4 py-2 font-semibold text-white bg-green-600 hover:bg-green-700 transition
+                                       focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500
+                                       disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                            Play again
+                        </button>
+                        {!canRematch && (
+                            <p className="-mt-2 text-center text-sm text-slate-500">Everyone else has left.</p>
+                        )}
+                    </>
+                ) : (
+                    <p className="text-center text-slate-500">Waiting for the host to start a rematch…</p>
+                )}
+
+                {error && <p role="alert" className="text-center text-sm text-red-600">{error}</p>}
+
+                <button onClick={onLeave} className="text-sm text-slate-500 hover:text-slate-800 underline">
+                    Leave room
+                </button>
+            </div>
+        </div>
+    );
+}
+
+// One player's view of a multiplayer game: their own board, timed by the server,
+// then the standings once they've solved it.
+export default function OnlineGame({ game, room, results, error, checkGuess, onRematch, onLeave }) {
+    const solved = results?.standings.some(p => p.id === room.you && p.timeMs);
+    const [showResults, setShowResults] = useState(false);
+
+    useEffect(() => {
+        if (!solved) return;
+        const timeout = setTimeout(() => setShowResults(true), RESULTS_DELAY_MS);
+        return () => clearTimeout(timeout);
+    }, [solved]);
+
     return (
         <>
             {!game.started && <Countdown startsAt={game.startsAt} />}
             <Clock checkGuess={checkGuess} started={game.started} />
+            {showResults && results && (
+                <Results room={room} results={results} error={error} onRematch={onRematch} onLeave={onLeave} />
+            )}
         </>
     );
 }

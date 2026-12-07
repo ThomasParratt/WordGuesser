@@ -7,7 +7,7 @@ package main
 //	{ type: "create", name }        create a room and join it as host
 //	{ type: "join", code, name }    join an existing room
 //	{ type: "leave" }               leave the current room
-//	{ type: "start" }               host only: start the game
+//	{ type: "start" }               host only: start a game (or a rematch)
 //	{ type: "guess", word }         a five-letter guess (one at a time)
 //
 // Server -> client:
@@ -18,6 +18,10 @@ package main
 //	{ type: "go" }                                             the game has started: the clock is running
 //	{ type: "result", colours, solved, timeMs }                your guess, scored; timeMs is set once solved
 //	{ type: "result", error }                                  your guess was rejected (e.g. not a word)
+//	{ type: "results", finished, answer, standings: [{ id, name, timeMs }] }
+//	    sent whenever someone solves it. Solved players come first, fastest
+//	    first; timeMs is missing for anyone still playing. `answer` is only
+//	    included once `finished` (everyone has solved it).
 //	{ type: "error", message }
 
 // incoming holds any client message. Fields a message type doesn't use stay empty.
@@ -63,6 +67,19 @@ type resultMsg struct {
 	Solved  bool       `json:"solved,omitempty"`
 	TimeMs  int64      `json:"timeMs,omitempty"`
 	Error   string     `json:"error,omitempty"`
+}
+
+type standing struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	TimeMs int64  `json:"timeMs,omitempty"`
+}
+
+type resultsMsg struct {
+	Type      string     `json:"type"` // "results"
+	Finished  bool       `json:"finished"`
+	Answer    string     `json:"answer,omitempty"`
+	Standings []standing `json:"standings"`
 }
 
 type errorMsg struct {

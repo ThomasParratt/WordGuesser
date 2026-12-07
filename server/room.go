@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -17,7 +19,11 @@ const (
 	PhaseLobby     Phase = "lobby"     // waiting for the host to start
 	PhaseCountdown Phase = "countdown" // 3-2-1: answer chosen, guesses not yet accepted
 	PhasePlaying   Phase = "playing"   // clock running
+	PhaseFinished  Phase = "finished"  // everyone solved it; results shown until a rematch
 )
+
+// canStart reports whether a new game can begin: before the first game, or after one ends.
+func (p Phase) canStart() bool { return p == PhaseLobby || p == PhaseFinished }
 
 // Room is one game room. Its state (players, host, game) belongs to a single
 // goroutine, run. Everyone else talks to the room by sending it events, so
@@ -112,7 +118,7 @@ func (r *Room) find(c *Client) *member {
 }
 
 func (r *Room) join(ev joinEvent) {
-	if r.phase != PhaseLobby {
+	if !r.phase.canStart() {
 		ev.reply <- errGameStarted
 		return
 	}
@@ -150,6 +156,15 @@ func (r *Room) leave(c *Client) {
 		r.hostID = r.players[0].id // hand the room to whoever joined next
 	}
 	r.broadcastLobby()
+
+	// If everyone still here has solved it, the game is over.
+	if r.phase == PhasePlaying {
+		if r.allSolved() {
+			r.finish()
+		} else {
+			r.broadcastResults()
+		}
+	}
 }
 
 // start picks the answer and begins the countdown. The clock starts when the
@@ -160,7 +175,7 @@ func (r *Room) start(c *Client) {
 	case c.id != r.hostID:
 		c.sendError(errNotHost)
 		return
-	case r.phase != PhaseLobby:
+	case !r.phase.canStart():
 		c.sendError(errGameStarted)
 		return
 	case len(r.players) < minPlayers:
@@ -218,6 +233,52 @@ func (r *Room) guess(ev guessEvent) {
 		result.TimeMs = p.solvedIn.Milliseconds()
 	}
 	ev.client.sendJSON(result)
+
+	if result.Solved {
+		if r.allSolved() {
+			r.finish()
+		} else {
+			r.broadcastResults()
+		}
+	}
+}
+
+func (r *Room) allSolved() bool {
+	for _, p := range r.players {
+		if p.solvedIn == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Room) finish() {
+	r.phase = PhaseFinished
+	r.broadcastLobby()
+	r.broadcastResults()
+}
+
+// broadcastResults sends the standings: solved players fastest first, then
+// those still playing in join order.
+func (r *Room) broadcastResults() {
+	msg := resultsMsg{Type: "results", Finished: r.phase == PhaseFinished}
+	if msg.Finished {
+		msg.Answer = r.answer
+	}
+	for _, p := range r.players {
+		msg.Standings = append(msg.Standings, standing{ID: p.id, Name: p.name, TimeMs: p.solvedIn.Milliseconds()})
+	}
+	slices.SortStableFunc(msg.Standings, func(a, b standing) int {
+		// Unsolved (0) sorts after any time
+		if (a.TimeMs == 0) != (b.TimeMs == 0) {
+			if a.TimeMs == 0 {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(a.TimeMs, b.TimeMs)
+	})
+	r.broadcast(msg)
 }
 
 func (r *Room) broadcastLobby() {

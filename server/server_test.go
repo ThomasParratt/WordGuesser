@@ -26,6 +26,38 @@ type msg struct {
 	Solved  bool         `json:"solved"`
 	TimeMs  int64        `json:"timeMs"`
 	Error   string       `json:"error"`
+
+	Finished  bool       `json:"finished"`
+	Answer    string     `json:"answer"`
+	Standings []standing `json:"standings"`
+}
+
+// summary turns standings into e.g. "Alice:timed,Bob:playing".
+func summary(st []standing) string {
+	parts := make([]string, len(st))
+	for i, p := range st {
+		state := "playing"
+		if p.TimeMs > 0 {
+			state = "timed"
+		}
+		parts[i] = p.Name + ":" + state
+	}
+	return strings.Join(parts, ",")
+}
+
+// startGame has host start the game and waits until every client has had "go".
+func startGame(host *testClient, all ...*testClient) {
+	host.t.Helper()
+	host.send("type", "start")
+	for _, c := range all {
+		c.waitFor("go", isType("go"))
+	}
+}
+
+func guess(c *testClient, word string) msg {
+	c.t.Helper()
+	c.send("type", "guess", "word", word)
+	return c.waitFor("result for "+word, isType("result"))
 }
 
 type testClient struct {
@@ -236,12 +268,6 @@ func TestGame(t *testing.T) {
 	cy.send("type", "join", "code", code, "name", "Cy")
 	cy.expectError("That game has already started")
 
-	guess := func(c *testClient, word string) msg {
-		t.Helper()
-		c.send("type", "guess", "word", word)
-		return c.waitFor("result for "+word, isType("result"))
-	}
-
 	if m := guess(alice, "zzzzz"); m.Error != "Not in word list" {
 		t.Errorf("invalid word: %+v", m)
 	}
@@ -253,16 +279,67 @@ func TestGame(t *testing.T) {
 	if !m.Solved || m.TimeMs <= 0 {
 		t.Errorf("CRANE should solve with a time: %+v", m)
 	}
+	// Everyone sees the standings: Alice timed, Bob still playing, answer hidden
+	for _, c := range []*testClient{alice, bob} {
+		r := c.waitFor("results", isType("results"))
+		if r.Finished || r.Answer != "" || summary(r.Standings) != "Alice:timed,Bob:playing" {
+			t.Errorf("standings after Alice solved: %+v", r)
+		}
+	}
 	if m := guess(alice, "crane"); m.Error != "You've already solved it" {
 		t.Errorf("guess after solving: %+v", m)
-	}
-	if m := guess(bob, "CRANE"); !m.Solved {
-		t.Errorf("Bob's CRANE should solve: %+v", m)
 	}
 
 	// Can't start again mid-game
 	alice.send("type", "start")
 	alice.expectError("That game has already started")
+
+	// Bob solves: the game is finished and the answer revealed
+	if m := guess(bob, "CRANE"); !m.Solved {
+		t.Errorf("Bob's CRANE should solve: %+v", m)
+	}
+	for _, c := range []*testClient{alice, bob} {
+		c.waitFor("finished phase", func(m msg) bool { return m.Type == "lobby" && m.Phase == PhaseFinished })
+		r := c.waitFor("final results", isType("results"))
+		if !r.Finished || r.Answer != "CRANE" || summary(r.Standings) != "Alice:timed,Bob:timed" {
+			t.Errorf("final results: %+v", r)
+		}
+		if r.Standings[0].TimeMs > r.Standings[1].TimeMs {
+			t.Errorf("standings not fastest first: %+v", r.Standings)
+		}
+	}
+
+	// Rematch: the host can start again, and everyone starts unsolved
+	startGame(alice, alice, bob)
+	if m := guess(bob, "slate"); m.Error != "" || m.Solved {
+		t.Errorf("guess in rematch: %+v", m)
+	}
+}
+
+func TestLeaverEndsGame(t *testing.T) {
+	url, _ := startServer(t)
+	alice, bob, cy := dial(t, url), dial(t, url), dial(t, url)
+
+	alice.send("type", "create", "name", "Alice")
+	code := alice.waitFor("joined", isType("joined")).Code
+	for _, c := range []struct {
+		client *testClient
+		name   string
+	}{{bob, "Bob"}, {cy, "Cy"}} {
+		c.client.send("type", "join", "code", code, "name", c.name)
+		c.client.waitFor("joined", isType("joined"))
+	}
+	startGame(alice, alice, bob, cy)
+
+	guess(alice, "crane")
+	guess(cy, "crane")
+
+	// Bob gives up and leaves: everyone left has solved it, so the game ends
+	bob.conn.Close(websocket.StatusNormalClosure, "")
+	r := alice.waitFor("final results", func(m msg) bool { return m.Type == "results" && m.Finished })
+	if summary(r.Standings) != "Alice:timed,Cy:timed" || r.Answer != "CRANE" {
+		t.Errorf("results after Bob left: %+v", r)
+	}
 }
 
 func TestLoadWords(t *testing.T) {
