@@ -14,6 +14,8 @@ export function useRoom() {
     const [game, setGame] = useState(null);
     // Latest standings: { finished, answer?, standings: [{ id, name, timeMs? }] }
     const [results, setResults] = useState(null);
+    // Opponents' guesses, colours only: { [playerId]: [['green','gray',...], ...] }
+    const [progress, setProgress] = useState({});
     const [error, setError] = useState('');
 
     useEffect(() => {
@@ -30,6 +32,7 @@ export function useRoom() {
             setRoom(null);
             setGame(null);
             setResults(null);
+            setProgress({});
             pendingGuess.current?.reject(new Error("Lost connection to the server"));
             pendingGuess.current = null;
         };
@@ -47,6 +50,7 @@ export function useRoom() {
                 case 'countdown':
                     setError('');
                     setResults(null);
+                    setProgress({});
                     setGame(prev => ({ id: (prev?.id ?? 0) + 1, startsAt: Date.now() + msg.ms, started: false }));
                     break;
                 case 'go':
@@ -59,6 +63,9 @@ export function useRoom() {
                     else pending?.resolve(msg.colours);
                     break;
                 }
+                case 'progress':
+                    setProgress(prev => ({ ...prev, [msg.id]: [...(prev[msg.id] ?? []), msg.colours] }));
+                    break;
                 case 'results':
                     setResults({ finished: msg.finished, answer: msg.answer, standings: msg.standings });
                     break;
@@ -84,6 +91,7 @@ export function useRoom() {
         setRoom(null);
         setGame(null);
         setResults(null);
+        setProgress({});
     }, [send]);
 
     // Sends a guess (array of letters) and resolves with its colours, as Clock's checkGuess expects.
@@ -92,5 +100,5 @@ export function useRoom() {
         send({ type: 'guess', word: letters.join('') });
     }), [send]);
 
-    return { status, room, game, results, error, create, join, start, leave, guess };
+    return { status, room, game, results, progress, error, create, join, start, leave, guess };
 }

@@ -233,6 +233,7 @@ func (r *Room) guess(ev guessEvent) {
 		result.TimeMs = p.solvedIn.Milliseconds()
 	}
 	ev.client.sendJSON(result)
+	r.broadcastExcept(ev.client, progressMsg{Type: "progress", ID: p.id, Colours: colours})
 
 	if result.Solved {
 		if r.allSolved() {
@@ -290,7 +291,14 @@ func (r *Room) broadcastLobby() {
 }
 
 func (r *Room) broadcast(msg any) {
+	r.broadcastExcept(nil, msg)
+}
+
+// broadcastExcept sends msg to every player but skip (nil skips no one).
+func (r *Room) broadcastExcept(skip *Client, msg any) {
 	for _, p := range r.players {
-		p.client.sendJSON(msg)
+		if p.client != skip {
+			p.client.sendJSON(msg)
+		}
 	}
 }

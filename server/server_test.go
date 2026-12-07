@@ -27,6 +27,7 @@ type msg struct {
 	TimeMs  int64        `json:"timeMs"`
 	Error   string       `json:"error"`
 
+	ID        string     `json:"id"`
 	Finished  bool       `json:"finished"`
 	Answer    string     `json:"answer"`
 	Standings []standing `json:"standings"`
@@ -237,7 +238,8 @@ func TestGame(t *testing.T) {
 	alice, bob, cy := dial(t, url), dial(t, url), dial(t, url)
 
 	alice.send("type", "create", "name", "Alice")
-	code := alice.waitFor("joined", isType("joined")).Code
+	aliceJoined := alice.waitFor("joined", isType("joined"))
+	code, aliceID := aliceJoined.Code, aliceJoined.You
 
 	// Can't start alone, or guess before the game is running
 	alice.send("type", "start")
@@ -274,6 +276,12 @@ func TestGame(t *testing.T) {
 	m := guess(alice, "slate")
 	if want := []Colour{Gray, Gray, Green, Gray, Green}; fmt.Sprint(m.Colours) != fmt.Sprint(want) || m.Solved {
 		t.Errorf("SLATE vs CRANE: %+v, want colours %v unsolved", m, want)
+	}
+
+	// Bob sees Alice's colours, but nothing for her rejected "zzzzz"
+	p := bob.waitFor("progress", isType("progress"))
+	if p.ID != aliceID || fmt.Sprint(p.Colours) != fmt.Sprint(m.Colours) {
+		t.Errorf("Bob's progress for Alice = %+v, want id %s colours %v", p, aliceID, m.Colours)
 	}
 	m = guess(alice, "crane")
 	if !m.Solved || m.TimeMs <= 0 {
@@ -357,5 +365,34 @@ func TestLoadWords(t *testing.T) {
 	}
 	if words.isValid("ZZZZZ") {
 		t.Error("ZZZZZ should not be a valid guess")
+	}
+}
+
+// TestProgressHasNoLetters checks the raw JSON opponents receive, so a field
+// added to progressMsg later can't quietly leak the guess.
+func TestProgressHasNoLetters(t *testing.T) {
+	url, _ := startServer(t)
+	alice, bob := dial(t, url), dial(t, url)
+	alice.send("type", "create", "name", "Alice")
+	code := alice.waitFor("joined", isType("joined")).Code
+	bob.send("type", "join", "code", code, "name", "Bob")
+	bob.waitFor("joined", isType("joined"))
+	startGame(alice, alice, bob)
+	guess(alice, "slate")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for {
+		_, data, err := bob.conn.Read(ctx)
+		if err != nil {
+			t.Fatalf("waiting for progress: %v", err)
+		}
+		if !strings.Contains(string(data), `"progress"`) {
+			continue
+		}
+		if s := strings.ToUpper(string(data)); strings.Contains(s, "SLATE") {
+			t.Errorf("progress message contains the guess: %s", data)
+		}
+		return
 	}
 }

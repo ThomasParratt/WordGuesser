@@ -18,6 +18,7 @@ package main
 //	{ type: "go" }                                             the game has started: the clock is running
 //	{ type: "result", colours, solved, timeMs }                your guess, scored; timeMs is set once solved
 //	{ type: "result", error }                                  your guess was rejected (e.g. not a word)
+//	{ type: "progress", id, colours }                          another player made a guess: colours only, never letters
 //	{ type: "results", finished, answer, standings: [{ id, name, timeMs }] }
 //	    sent whenever someone solves it. Solved players come first, fastest
 //	    first; timeMs is missing for anyone still playing. `answer` is only
@@ -67,6 +68,14 @@ type resultMsg struct {
 	Solved  bool       `json:"solved,omitempty"`
 	TimeMs  int64      `json:"timeMs,omitempty"`
 	Error   string     `json:"error,omitempty"`
+}
+
+// progressMsg tells opponents how a guess scored. It deliberately has no
+// word field: the struct can't leak what isn't in it.
+type progressMsg struct {
+	Type    string    `json:"type"` // "progress"
+	ID      string    `json:"id"`
+	Colours [5]Colour `json:"colours"`
 }
 
 type standing struct {

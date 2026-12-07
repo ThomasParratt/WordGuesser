@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Clock from './Clock'
+import OpponentBoards from './OpponentBoards'
 
 const MIN_PLAYERS = 2;
 // Let the winning row's flip and bounce play before the results cover the board
@@ -100,7 +101,7 @@ function Results({ room, results, error, onRematch, onLeave }) {
 
 // One player's view of a multiplayer game: their own board, timed by the server,
 // then the standings once they've solved it.
-export default function OnlineGame({ game, room, results, error, checkGuess, onRematch, onLeave }) {
+export default function OnlineGame({ game, room, results, progress, error, checkGuess, onRematch, onLeave }) {
     const solved = results?.standings.some(p => p.id === room.you && p.timeMs);
     const [showResults, setShowResults] = useState(false);
 
@@ -113,7 +114,11 @@ export default function OnlineGame({ game, room, results, error, checkGuess, onR
     return (
         <>
             {!game.started && <Countdown startsAt={game.startsAt} />}
-            <Clock checkGuess={checkGuess} started={game.started} />
+            <Clock
+                checkGuess={checkGuess}
+                started={game.started}
+                above={<OpponentBoards room={room} progress={progress} results={results} />}
+            />
             {showResults && results && (
                 <Results room={room} results={results} error={error} onRematch={onRematch} onLeave={onLeave} />
             )}
