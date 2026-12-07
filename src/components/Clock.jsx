@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Board from './Board'
 import Keyboard from './Keyboard'
 import GameOver from './GameOver'
 import answers from "../assets/answers.json";
 import words from "../assets/words.json";
+import { evaluateGuess } from "../../shared/evaluateGuess";
 
 function getRandomWordArray() {
   const randomIndex = Math.floor(Math.random() * answers.length);
@@ -21,8 +22,20 @@ function wordExists(charArray) {
 
 const alphabet = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'ENTER', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 'BACK'];
 
-export default function Clock({ onPlayAgain, onMenu }) {
-    const [answer] = useState(getRandomWordArray);
+// Props (all optional; with none, Clock is the solo "Against the clock" game):
+//   checkGuess(guess) -> colours or Promise<colours>: scores a guess (an array of five
+//     letters). Multiplayer passes one that asks the server, so the browser never
+//     knows the answer. Defaults to checking against a random local word.
+//   started: the timer runs and input is accepted only while this is true.
+//   onGuess(guess, colours): called after each valid guess is scored.
+//   above: shown between the timer and the board (multiplayer: opponents' boards).
+//   onPlayAgain, onMenu: solo only. When given, a "Play again / Main menu" card
+//     appears after a win. Multiplayer leaves them out and shows its own results.
+export default function Clock({ checkGuess, started = true, onGuess, above, onPlayAgain, onMenu }) {
+    const [localAnswer] = useState(() => (checkGuess ? null : getRandomWordArray()));
+    const scoreGuess = checkGuess ?? ((guess) => evaluateGuess(guess, localAnswer));
+    // Set while a guess is being scored or animated, so Enter can't submit it twice
+    const submitting = useRef(false);
 
     const [typed, setTyped] = useState("");
     const [activeGreen, setGreen] = useState([]);
@@ -41,50 +54,20 @@ export default function Clock({ onPlayAgain, onMenu }) {
     const [seconds, setSeconds] = useState(0);
 
     useEffect(() => {
+        if (!started || win) return;
         const interval = setInterval(() => {
-        setSeconds(prev => prev + 1);
+            setSeconds(prev => prev + 1);
         }, 1000);
 
         return () => clearInterval(interval); // cleanup
-    }, []);
+    }, [started, win]);
 
-    const evaluateGuess = (guess) => {
-        // guess is an array of 5 letters
-        const result = Array(5).fill(null);
-        // Count available letters for orange (exclude greens)
-        const answerCounts = {};
-        answer.forEach((l, i) => {
-        if (guess[i] !== l) {
-            answerCounts[l] = (answerCounts[l] || 0) + 1;
-        }
-        });
-        // First pass: greens
-        guess.forEach((letter, i) => {
-            if (letter === answer[i]) {
-                result[i] = 'green';
-            }
-        });
-        // Second pass: oranges and grays
-        guess.forEach((letter, i) => {
-            if (result[i] === 'green') return;
-            if (answerCounts[letter] > 0) {
-                result[i] = 'orange';
-                answerCounts[letter]--;
-            } else {
-                result[i] = 'gray';
-            }
-        });
-        return result;
-    };
-
-    const handleClick = (char, index) => {
-        setNotWord(false);
-        console.log("attempts: " + attempts);
-        if (win)
+    const handleClick = async (char, index) => {
+        if (win || !started || submitting.current)
             return ;
+        setNotWord(false);
         if (chars === 5 && index - 19 === 0) // ENTER
         {
-            console.log("typed:" + typed);
             const start = attempts * 5;
             const guess = typed.slice(start, start + 5).split("");
             let wine = false;
@@ -99,13 +82,22 @@ export default function Clock({ onPlayAgain, onMenu }) {
                 setMessage("Word not in list");
                 return ;
             }
+            submitting.current = true;
+            let result;
+            try {
+                result = await scoreGuess(guess);
+            } catch (err) {
+                submitting.current = false;
+                setNotWord(true);
+                setMessage(err?.message || "Couldn't check that guess");
+                return ;
+            }
+            onGuess?.(guess, result);
             setFlippingRow(attempts);
             setTimeout(() => {
                 setFlippingRow(null);
             }, 1200);
-            console.log(answer);
-            console.log(guess);
-            if (guess.join("") === answer.join("")) {
+            if (result.every(r => r === 'green')) {
                 setWin(true);
                 wine = true;
                 setFlippingRow(attempts);
@@ -124,7 +116,6 @@ export default function Clock({ onPlayAgain, onMenu }) {
                 //setWin(true);
                 //setMessage("The word was " + answer.join(""));
             }
-            const result = evaluateGuess(guess);
             // Update tile results
             const newTileResults = [...tileResults];
             result.forEach((r, i) => {
@@ -168,6 +159,7 @@ export default function Clock({ onPlayAgain, onMenu }) {
                     setAttempts(prev => prev + 1);
                     setChars(0);
                 }
+                submitting.current = false;
             }, 1200);
         }
         else if (index - 19 !== 0 && index - 19 !== 8) // SELECTING CHAR
@@ -205,7 +197,8 @@ export default function Clock({ onPlayAgain, onMenu }) {
         <section className="h-[100dvh] w-full flex flex-col overflow-hidden">
             {/* Space for the menu button and message */}
             <div className="h-16 md:h-20 shrink-0" />
-            {win && <GameOver message={message} onPlayAgain={onPlayAgain} onMenu={onMenu} />}
+            {above}
+            {win && onPlayAgain && <GameOver message={message} onPlayAgain={onPlayAgain} onMenu={onMenu} />}
             <article className="absolute top-12 left-1/2 z-10 w-fit rounded-md bg-gray-800 text-white text-center text-sm md:text-2xl font-semibold p-3 md:p-4 -translate-x-1/2 -translate-y-1/2">{win || notWord ? message : seconds}</article>
             <Board
                 typed={typed}
