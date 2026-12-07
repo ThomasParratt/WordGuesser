@@ -62,7 +62,7 @@ function Results({ room, results, error, onRematch, onLeave }) {
                             <span className="flex-1 text-slate-800">
                                 {p.name}{p.id === room.you && <span className="text-slate-400"> (you)</span>}
                             </span>
-                            <span className={`font-mono ${p.timeMs ? "font-semibold text-slate-800" : "text-sm text-slate-400"}`}>
+                            <span className={p.timeMs ? "font-mono font-semibold text-slate-800" : "text-sm text-slate-400"}>
                                 {p.timeMs ? formatTime(p.timeMs) : p.gaveUp ? "gave up" : "still playing…"}
                             </span>
                         </li>

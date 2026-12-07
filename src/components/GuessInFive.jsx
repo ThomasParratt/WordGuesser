@@ -202,7 +202,7 @@ export default function GuessInFive({ onPlayAgain, onMenu }) {
             <div className="h-16 md:h-20 shrink-0" />
             {win && <GameOver message={message} onPlayAgain={onPlayAgain} onMenu={onMenu} />}
             {(win || notWord) && (
-                <article className="absolute top-12 left-1/2 z-10 w-fit rounded-md bg-gray-800 text-white text-center text-sm md:text-2xl font-semibold p-3 md:p-4 -translate-x-1/2 -translate-y-1/2">{message}</article>
+                <article className="absolute top-12 left-1/2 z-10 w-fit whitespace-nowrap rounded-md bg-gray-800 text-white text-center text-sm md:text-2xl font-semibold p-3 md:p-4 -translate-x-1/2 -translate-y-1/2">{message}</article>
             )}
             <Board
                 typed={typed}

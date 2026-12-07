@@ -47,6 +47,8 @@ export default function Clock({ checkGuess, started = true, onGuess, above, onPl
     const [win, setWin] = useState(false);
     const [notWord, setNotWord] = useState(false);
     const [message, setMessage] = useState("");
+    // Time shown in the short win message on phones
+    const [winSeconds, setWinSeconds] = useState(0);
 
     const [flippingRow, setFlippingRow] = useState(null);
     const [shakingRow, setShakingRow] = useState(null);
@@ -109,6 +111,7 @@ export default function Clock({ checkGuess, started = true, onGuess, above, onPl
                     setTimeout(() => setBouncingRow(null), 1000);
                 }, 1200); // match your flip total duration
                 setMessage("Completed in " + seconds + " seconds");
+                setWinSeconds(seconds);
                 console.log("WELL DONE!");
             }
             else if (attempts === 5)
@@ -200,7 +203,16 @@ export default function Clock({ checkGuess, started = true, onGuess, above, onPl
             {/* pt-3 clears the timer, which hangs ~6px (mobile) below the spacer above */}
             {above && <div className="pt-3 shrink-0">{above}</div>}
             {win && onPlayAgain && <GameOver message={message} onPlayAgain={onPlayAgain} onMenu={onMenu} />}
-            <article className="absolute top-12 left-1/2 z-10 w-fit rounded-md bg-gray-800 text-white text-center text-sm md:text-2xl font-semibold p-3 md:p-4 -translate-x-1/2 -translate-y-1/2">{win || notWord ? message : seconds}</article>
+            {/* Centred with left-1/2, so it only has half the screen before it wraps:
+                keep it on one line, and short on phones so it clears the Menu button */}
+            <article className="absolute top-12 left-1/2 z-10 w-fit whitespace-nowrap rounded-md bg-gray-800 text-white text-center text-sm md:text-2xl font-semibold p-3 md:p-4 -translate-x-1/2 -translate-y-1/2">
+                {win ? (
+                    <>
+                        <span className="md:hidden">Solved in {winSeconds}s</span>
+                        <span className="hidden md:inline">{message}</span>
+                    </>
+                ) : notWord ? message : seconds}
+            </article>
             <Board
                 typed={typed}
                 tileResults={tileResults}
