@@ -1,118 +1,89 @@
 # Hunch
 
-Hunch is a small five-letter word-guessing game built with React, Vite, and Tailwind CSS. It includes two play modes:
+A five-letter word-guessing game with a real-time multiplayer mode. The frontend is React and Tailwind CSS; the multiplayer server is written in Go.
 
-- `Guess in 6`, the classic mode with six attempts.
-- `Against the clock`, a timed mode that tracks how long it takes to solve the word.
+**Play it:** https://word-guesser-iota.vercel.app
 
-The project uses local word lists in `src/assets/answers.json` and `src/assets/words.json`, and it supports both keyboard input and on-screen input. It is a frontend-only app, which makes it a focused demo of component state, event handling, and game logic.
+## Game modes
 
-## Features
+- **Guess in 6:** find the hidden word in six tries.
+- **Against the clock:** unlimited guesses, but a timer is running. How fast can you solve it?
+- **Race your friends:** the timed mode online. Create a room, share its code, and up to six players race to solve the same word. The server times every guess, shows each player's opponents' boards (colours only, no letters) and ranks the results at the end. Players can give up or start a rematch.
 
-- Random daily-style word selection from a local answer list.
-- Green, orange, and gray tile feedback for each guess.
-- Keyboard coloring that reflects discovered letter states.
-- Animated tile flipping, shaking, and win bounce effects.
-- Mode selection screen for switching between normal and timed play.
+After each guess, every tile turns green (right letter, right spot), amber (right letter, wrong spot) or grey (not in the word). The on-screen keyboard tracks the letters found so far. You can type on a physical keyboard or tap the on-screen one.
 
-## Tech Stack
+## Tech stack
 
-- React 19
-- Vite
-- Tailwind CSS
-- ESLint
-- Go + WebSockets (`github.com/coder/websocket`) for the multiplayer server
+- **Frontend:** React 19, Vite, Tailwind CSS
+- **Server:** Go, with WebSockets ([`coder/websocket`](https://github.com/coder/websocket))
+- **Hosting:** Vercel (frontend) and Render (server)
 
-## Getting Started
+## How multiplayer works
 
-### Prerequisites
+The browser and the server talk over a WebSocket. The server is the authority: it picks the word, checks every guess and keeps the time, so a client can't see the answer or fake its time.
 
-- Node.js 18 or newer
-- npm
+Each room runs in its own goroutine and owns its state, so room state needs no locks. Connections and timers send events to the room over a channel. A lobby, guarded by a mutex, maps room codes to rooms. Rooms live in memory, which is why the server runs as one long-lived process rather than as serverless functions.
 
-### Install
+The guess-colouring logic is written twice, in JavaScript for the single-player modes and in Go for the server. Both work from the same word lists.
+
+## Running locally
+
+You need Node.js 18 or newer. For the online mode you also need Go 1.23 or newer.
 
 ```bash
 npm install
+npm run dev        # the app, at the URL Vite prints
+npm run server     # the multiplayer server, on ws://localhost:8080
 ```
 
-### Run locally
+Other commands:
 
 ```bash
-npm run dev
+npm run build                       # production build in dist/
+npm run preview                     # serve the production build
+npm run lint                        # ESLint
+cd server && go test -race ./...    # server tests
 ```
 
-Then open the local Vite URL shown in the terminal.
+### Configuration
 
-### Run the multiplayer server (online mode)
-
-The online mode needs the WebSocket server in `server/`, written in Go (1.23 or newer):
-
-```bash
-npm run server                # listens on ws://localhost:8080 (set PORT to change)
-cd server && go test -race ./...   # run the server tests
-```
-
-Browsers may only connect from `localhost`/`127.0.0.1` by default. When the app is hosted, list its domain in `HUNCH_ORIGINS` (comma-separated, e.g. `hunch.example.com`).
-
-The app connects to `ws://localhost:8080` by default. To use a server elsewhere, set `VITE_SERVER_URL` (e.g. in `.env.local`) before running or building the app.
-
-### Build for production
-
-```bash
-npm run build
-```
-
-### Preview the production build
-
-```bash
-npm run preview
-```
-
-### Lint the project
-
-```bash
-npm run lint
-```
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `VITE_SERVER_URL` | app (at build time) | WebSocket address of the server. Defaults to `ws://localhost:8080`. |
+| `PORT` | server | Port to listen on. Defaults to `8080`. |
+| `HUNCH_ORIGINS` | server | Comma-separated domains whose browsers may connect. `localhost` is always allowed. |
+| `WORDS_DIR` | server | Folder holding the word lists. Defaults to `../src/assets`. |
 
 ## Deployment
 
-The frontend and the multiplayer server are hosted separately, both on free tiers:
+- The frontend is deployed on Vercel, with `VITE_SERVER_URL` pointing at the server.
+- The server is a free web service on Render, described in [`render.yaml`](render.yaml). It redeploys when `server/` or the word lists change. It answers `GET /healthz` with `ok`.
 
-- **Frontend:** Vercel, at https://word-guesser-iota.vercel.app.
-- **Multiplayer server:** Render, as a free web service described in [`render.yaml`](render.yaml).
+The free tier puts the server to sleep after 15 minutes without traffic. The lobby shows "Waking up the game server…" and keeps retrying until the server answers, which can take up to a minute. While a player is connected, the browser sends a ping every 4 minutes to keep the room alive. A restart clears all rooms.
 
-The server keeps rooms in memory, so it needs one long-running process. Vercel's serverless functions don't suit it.
+## Project structure
 
-### Free-tier behaviour
-
-- **Sleeping:** the server sleeps after 15 minutes without traffic and takes up to a minute to wake. The lobby shows "Waking up the game server…" and keeps retrying until it answers.
-- **Keep-alive:** while a player is connected, the browser sends a small `ping` every 4 minutes so a waiting room isn't lost.
-- **Restarts:** rooms are lost when the server restarts (redeploys and sleeps). Players just create a new room.
-
-### Set up the server on Render (once)
-
-1. In Render, choose **New → Blueprint** and connect this GitHub repo. Pick the branch that contains `render.yaml`. Render creates the `hunch-server` web service from it.
-2. When the first deploy finishes, open `https://<service>.onrender.com/healthz`. It should say `ok`.
-3. Note the service URL. The WebSocket address is the same host with `wss://`, e.g. `wss://hunch-server.onrender.com`.
-
-`HUNCH_ORIGINS` (in `render.yaml`) lists the sites whose browsers may connect. To test a Vercel preview deployment, add its domain there (comma-separated) or in the Render dashboard.
-
-### Point the frontend at the server (once)
-
-1. In Vercel, open **Project → Settings → Environment Variables**.
-2. Add `VITE_SERVER_URL` = `wss://<service>.onrender.com` for Production (and Preview, if you want it there too).
-3. Redeploy. Vite builds the address into the app, so the change only takes effect in a new build.
-
-## Project Structure
-
-- `src/App.jsx` selects the game mode.
-- `src/components/GuessInFive.jsx` contains the six-attempt game logic.
-- `src/components/Clock.jsx` contains the timed game logic.
-- `src/components/Lobby.jsx` is the online lobby (create/join a room by code).
-- `src/multiplayer/useRoom.js` manages the connection to the multiplayer server.
-- `shared/evaluateGuess.js` colours a guess in the app; `server/evaluate.go` is the Go copy used by the server.
-- `render.yaml` describes the server's Render deployment.
-- `server/` is the multiplayer server in Go: `room.go` (one goroutine per room), `client.go` (one connection), `lobby.go` (open rooms by code).
-- `src/assets/answers.json` stores valid answers.
-- `src/assets/words.json` stores the accepted guess list.
+```
+src/
+  App.jsx                  home screen and mode selection
+  components/
+    GuessInFive.jsx        Guess in 6
+    Clock.jsx              Against the clock
+    Lobby.jsx              create or join a room
+    OnlineGame.jsx         the online race
+    OpponentBoards.jsx     opponents' mini-boards
+    Board.jsx, Keyboard.jsx, GameOver.jsx
+  multiplayer/useRoom.js   WebSocket connection and room state
+  assets/
+    answers.json           words that can be the answer
+    words.json             words accepted as guesses
+shared/evaluateGuess.js    colours a guess (JavaScript)
+server/
+  main.go                  HTTP and WebSocket entry point
+  lobby.go                 rooms by code
+  room.go                  one goroutine per room: phases, timing, results
+  client.go                one player's connection
+  protocol.go              message types
+  evaluate.go              colours a guess (Go)
+render.yaml                Render deployment
+```
