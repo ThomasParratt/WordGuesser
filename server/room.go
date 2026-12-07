@@ -19,7 +19,7 @@ const (
 	PhaseLobby     Phase = "lobby"     // waiting for the host to start
 	PhaseCountdown Phase = "countdown" // 3-2-1: answer chosen, guesses not yet accepted
 	PhasePlaying   Phase = "playing"   // clock running
-	PhaseFinished  Phase = "finished"  // everyone solved it; results shown until a rematch
+	PhaseFinished  Phase = "finished"  // everyone solved it or gave up; results shown until a rematch
 )
 
 // canStart reports whether a new game can begin: before the first game, or after one ends.
@@ -31,7 +31,7 @@ func (p Phase) canStart() bool { return p == PhaseLobby || p == PhaseFinished }
 type Room struct {
 	code   string
 	lobby  *Lobby
-	events chan any      // joinEvent | leaveEvent | startEvent | goEvent | guessEvent
+	events chan any      // joinEvent | leaveEvent | startEvent | goEvent | guessEvent | giveUpEvent
 	done   chan struct{} // closed when run returns
 
 	// Owned by run; don't touch from other goroutines.
@@ -47,7 +47,11 @@ type member struct {
 	name     string
 	client   *Client
 	solvedIn time.Duration // 0 until they solve it
+	gaveUp   bool
 }
+
+// done reports whether this player has finished the current game, either way.
+func (m *member) done() bool { return m.solvedIn > 0 || m.gaveUp }
 
 type joinEvent struct {
 	client *Client
@@ -62,6 +66,7 @@ type guessEvent struct {
 	client *Client
 	word   string
 }
+type giveUpEvent struct{ client *Client }
 
 func newRoom(code string, lobby *Lobby) *Room {
 	return &Room{
@@ -104,6 +109,8 @@ func (r *Room) run() {
 			r.goNow()
 		case guessEvent:
 			r.guess(ev)
+		case giveUpEvent:
+			r.giveUp(ev.client)
 		}
 	}
 }
@@ -157,13 +164,9 @@ func (r *Room) leave(c *Client) {
 	}
 	r.broadcastLobby()
 
-	// If everyone still here has solved it, the game is over.
+	// If everyone still here has finished, the game is over.
 	if r.phase == PhasePlaying {
-		if r.allSolved() {
-			r.finish()
-		} else {
-			r.broadcastResults()
-		}
+		r.finishOrUpdate()
 	}
 }
 
@@ -187,6 +190,7 @@ func (r *Room) start(c *Client) {
 	r.answer = r.lobby.words.randomAnswer()
 	for _, p := range r.players {
 		p.solvedIn = 0
+		p.gaveUp = false
 	}
 	r.broadcastLobby()
 	r.broadcast(countdownMsg{Type: "countdown", Ms: r.lobby.countdown.Milliseconds()})
@@ -217,6 +221,9 @@ func (r *Room) guess(ev guessEvent) {
 	case p.solvedIn > 0:
 		reject(errAlreadySolved)
 		return
+	case p.gaveUp:
+		reject(errGaveUp)
+		return
 	}
 
 	word := strings.ToUpper(strings.TrimSpace(ev.word))
@@ -236,21 +243,37 @@ func (r *Room) guess(ev guessEvent) {
 	r.broadcastExcept(ev.client, progressMsg{Type: "progress", ID: p.id, Colours: colours})
 
 	if result.Solved {
-		if r.allSolved() {
-			r.finish()
-		} else {
-			r.broadcastResults()
-		}
+		r.finishOrUpdate()
 	}
 }
 
-func (r *Room) allSolved() bool {
+func (r *Room) giveUp(c *Client) {
+	p := r.find(c)
+	switch {
+	case p == nil || r.phase != PhasePlaying:
+		c.sendError(errNotPlaying)
+		return
+	case p.solvedIn > 0:
+		c.sendError(errAlreadySolved)
+		return
+	case p.gaveUp:
+		c.sendError(errGaveUp)
+		return
+	}
+	p.gaveUp = true
+	r.finishOrUpdate()
+}
+
+// finishOrUpdate ends the game if everyone has finished; otherwise it sends
+// the latest standings.
+func (r *Room) finishOrUpdate() {
 	for _, p := range r.players {
-		if p.solvedIn == 0 {
-			return false
+		if !p.done() {
+			r.broadcastResults()
+			return
 		}
 	}
-	return true
+	r.finish()
 }
 
 func (r *Room) finish() {
@@ -260,24 +283,30 @@ func (r *Room) finish() {
 }
 
 // broadcastResults sends the standings: solved players fastest first, then
-// those still playing in join order.
+// those who gave up, then those still playing (both in join order).
 func (r *Room) broadcastResults() {
 	msg := resultsMsg{Type: "results", Finished: r.phase == PhaseFinished}
 	if msg.Finished {
 		msg.Answer = r.answer
 	}
 	for _, p := range r.players {
-		msg.Standings = append(msg.Standings, standing{ID: p.id, Name: p.name, TimeMs: p.solvedIn.Milliseconds()})
+		msg.Standings = append(msg.Standings, standing{
+			ID: p.id, Name: p.name, TimeMs: p.solvedIn.Milliseconds(), GaveUp: p.gaveUp,
+		})
+	}
+	// group: 0 solved, 1 gave up, 2 still playing
+	group := func(s standing) int {
+		switch {
+		case s.TimeMs > 0:
+			return 0
+		case s.GaveUp:
+			return 1
+		default:
+			return 2
+		}
 	}
 	slices.SortStableFunc(msg.Standings, func(a, b standing) int {
-		// Unsolved (0) sorts after any time
-		if (a.TimeMs == 0) != (b.TimeMs == 0) {
-			if a.TimeMs == 0 {
-				return 1
-			}
-			return -1
-		}
-		return cmp.Compare(a.TimeMs, b.TimeMs)
+		return cmp.Or(cmp.Compare(group(a), group(b)), cmp.Compare(a.TimeMs, b.TimeMs))
 	})
 	r.broadcast(msg)
 }

@@ -12,7 +12,7 @@ export function useRoom() {
     const [room, setRoom] = useState(null); // { code, you, hostId, phase, players }
     // The current game: { id, startsAt (ms timestamp), started }
     const [game, setGame] = useState(null);
-    // Latest standings: { finished, answer?, standings: [{ id, name, timeMs? }] }
+    // Latest standings: { finished, answer?, standings: [{ id, name, timeMs?, gaveUp? }] }
     const [results, setResults] = useState(null);
     // Opponents' guesses, colours only: { [playerId]: [['green','gray',...], ...] }
     const [progress, setProgress] = useState({});
@@ -86,6 +86,7 @@ export function useRoom() {
     const create = useCallback((name) => send({ type: 'create', name }), [send]);
     const join = useCallback((code, name) => send({ type: 'join', code, name }), [send]);
     const start = useCallback(() => send({ type: 'start' }), [send]);
+    const giveUp = useCallback(() => send({ type: 'giveUp' }), [send]);
     const leave = useCallback(() => {
         send({ type: 'leave' });
         setRoom(null);
@@ -100,5 +101,5 @@ export function useRoom() {
         send({ type: 'guess', word: letters.join('') });
     }), [send]);
 
-    return { status, room, game, results, progress, error, create, join, start, leave, guess };
+    return { status, room, game, results, progress, error, create, join, start, leave, guess, giveUp };
 }

@@ -71,6 +71,8 @@ func (c *Client) readLoop(ctx context.Context, conn *websocket.Conn, lobby *Lobb
 			c.sendToRoom(startEvent{client: c})
 		case "guess":
 			c.sendToRoom(guessEvent{client: c, word: msg.Word})
+		case "giveUp":
+			c.sendToRoom(giveUpEvent{client: c})
 		default:
 			c.sendError(userError("Unknown message type: " + msg.Type))
 		}

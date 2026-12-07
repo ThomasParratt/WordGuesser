@@ -120,7 +120,7 @@ function WaitingRoom({ room, onStart, onLeave }) {
 }
 
 export default function Lobby() {
-    const { status, room, game, results, progress, error, create, join, start, leave, guess } = useRoom();
+    const { status, room, game, results, progress, error, create, join, start, leave, guess, giveUp } = useRoom();
 
     if (status === 'open' && room && game) {
         // key: a fresh board for every game
@@ -134,6 +134,7 @@ export default function Lobby() {
                 error={error}
                 checkGuess={guess}
                 onRematch={start}
+                onGiveUp={giveUp}
                 onLeave={leave}
             />
         );

@@ -33,13 +33,16 @@ type msg struct {
 	Standings []standing `json:"standings"`
 }
 
-// summary turns standings into e.g. "Alice:timed,Bob:playing".
+// summary turns standings into e.g. "Alice:timed,Bob:gaveUp,Cy:playing".
 func summary(st []standing) string {
 	parts := make([]string, len(st))
 	for i, p := range st {
 		state := "playing"
-		if p.TimeMs > 0 {
+		switch {
+		case p.TimeMs > 0:
 			state = "timed"
+		case p.GaveUp:
+			state = "gaveUp"
 		}
 		parts[i] = p.Name + ":" + state
 	}
@@ -394,5 +397,60 @@ func TestProgressHasNoLetters(t *testing.T) {
 			t.Errorf("progress message contains the guess: %s", data)
 		}
 		return
+	}
+}
+
+func TestGiveUp(t *testing.T) {
+	url, _ := startServer(t)
+	alice, bob, cy := dial(t, url), dial(t, url), dial(t, url)
+
+	alice.send("type", "create", "name", "Alice")
+	code := alice.waitFor("joined", isType("joined")).Code
+	for _, c := range []struct {
+		client *testClient
+		name   string
+	}{{bob, "Bob"}, {cy, "Cy"}} {
+		c.client.send("type", "join", "code", code, "name", c.name)
+		c.client.waitFor("joined", isType("joined"))
+	}
+
+	// Can't give up before the game starts
+	bob.send("type", "giveUp")
+	bob.expectError("The game isn't running")
+
+	startGame(alice, alice, bob, cy)
+
+	// Bob gives up: listed ahead of players still going, answer still hidden
+	bob.send("type", "giveUp")
+	r := alice.waitFor("results", isType("results"))
+	if r.Finished || r.Answer != "" || summary(r.Standings) != "Bob:gaveUp,Alice:playing,Cy:playing" {
+		t.Errorf("after Bob gave up: %+v", r)
+	}
+	if m := guess(bob, "crane"); m.Error != "You've given up on this one" {
+		t.Errorf("guess after giving up: %+v", m)
+	}
+	bob.send("type", "giveUp")
+	bob.expectError("You've given up on this one")
+
+	// Alice solves: she ranks above Bob
+	guess(alice, "crane")
+	r = alice.waitFor("results", isType("results"))
+	if summary(r.Standings) != "Alice:timed,Bob:gaveUp,Cy:playing" {
+		t.Errorf("after Alice solved: %+v", r)
+	}
+	alice.send("type", "giveUp")
+	alice.expectError("You've already solved it")
+
+	// Cy gives up too: everyone is done, so the game ends
+	cy.send("type", "giveUp")
+	r = alice.waitFor("final results", func(m msg) bool { return m.Type == "results" && m.Finished })
+	if r.Answer != "CRANE" || summary(r.Standings) != "Alice:timed,Bob:gaveUp,Cy:gaveUp" {
+		t.Errorf("final results: %+v", r)
+	}
+
+	// Rematch: giving up is cleared
+	startGame(alice, alice, bob, cy)
+	if m := guess(bob, "slate"); m.Error != "" {
+		t.Errorf("Bob's guess in rematch: %+v", m)
 	}
 }

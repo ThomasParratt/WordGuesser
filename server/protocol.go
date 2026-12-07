@@ -9,6 +9,7 @@ package main
 //	{ type: "leave" }               leave the current room
 //	{ type: "start" }               host only: start a game (or a rematch)
 //	{ type: "guess", word }         a five-letter guess (one at a time)
+//	{ type: "giveUp" }              stop playing this game; counts as finished, unranked
 //
 // Server -> client:
 //
@@ -19,10 +20,11 @@ package main
 //	{ type: "result", colours, solved, timeMs }                your guess, scored; timeMs is set once solved
 //	{ type: "result", error }                                  your guess was rejected (e.g. not a word)
 //	{ type: "progress", id, colours }                          another player made a guess: colours only, never letters
-//	{ type: "results", finished, answer, standings: [{ id, name, timeMs }] }
-//	    sent whenever someone solves it. Solved players come first, fastest
-//	    first; timeMs is missing for anyone still playing. `answer` is only
-//	    included once `finished` (everyone has solved it).
+//	{ type: "results", finished, answer, standings: [{ id, name, timeMs, gaveUp }] }
+//	    sent whenever someone solves it or gives up. Solved players come
+//	    first, fastest first, then those who gave up, then those still
+//	    playing. `answer` is only included once `finished` (everyone has
+//	    solved it or given up).
 //	{ type: "error", message }
 
 // incoming holds any client message. Fields a message type doesn't use stay empty.
@@ -82,6 +84,7 @@ type standing struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	TimeMs int64  `json:"timeMs,omitempty"`
+	GaveUp bool   `json:"gaveUp,omitempty"`
 }
 
 type resultsMsg struct {
@@ -116,6 +119,7 @@ const (
 	errNotPlaying    userError = "The game isn't running"
 	errNotInList     userError = "Not in word list"
 	errAlreadySolved userError = "You've already solved it"
+	errGaveUp        userError = "You've given up on this one"
 )
 
 func noRoomError(code string) userError {
